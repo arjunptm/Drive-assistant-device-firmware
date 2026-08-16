@@ -397,9 +397,9 @@ void drawWaiting() {
   gfx->fillScreen(COL_BG);
   drawTextC("Drive Assistant", CY - 14, &FreeSansBold12pt7b, COL_DIST);
   if (g_connected)
-    drawTextC("Warte auf Google Maps", CY + 18, &FreeSans9pt7b, COL_ARROW);
+    drawTextC("Waiting for Google Maps", CY + 18, &FreeSans9pt7b, COL_ARROW);
   else
-    drawTextC("Suche dein Handy", CY + 18, &FreeSans9pt7b, COL_STREET);
+    drawTextC("Looking for your phone", CY + 18, &FreeSans9pt7b, COL_STREET);
 }
 
 // ---- "Navigation beendet": gruener Kreis mit Haken + Text ----
@@ -412,7 +412,7 @@ void drawEnded() {
     gfx->drawLine(CX - 18, ccy + 2 + o, CX - 6, ccy + 14 + o, COL_BG);
     gfx->drawLine(CX - 6,  ccy + 14 + o, CX + 19, ccy - 11 + o, COL_BG);
   }
-  drawTextC("Navigation beendet", CY + 34, &FreeSans9pt7b, COL_DIST);
+  drawTextC("Navigation ended", CY + 34, &FreeSans9pt7b, COL_DIST);
 }
 
 // Wird nur im Wartebildschirm aufgerufen (ca. alle 30 ms ein Frame).
@@ -467,15 +467,15 @@ void drawInfo() {
 
   drawBatterySymbol(CX, 96);
   String bat;
-  if (!g_ip5306)            bat = "Akku n/a (USB)";
-  else if (g_batLevel < 0)  bat = "Akku unbekannt";
+  if (!g_ip5306)            bat = "Battery n/a (USB)";
+  else if (g_batLevel < 0)  bat = "Battery unknown";
   else {
-    bat = "Akku " + String(g_batLevel) + "%";
+    bat = "Battery " + String(g_batLevel) + "%";
     if (g_batCharge) bat += " - laedt";
   }
   drawTextC(bat, 130, &FreeSans9pt7b, COL_STREET);
 
-  drawTextC(g_connected ? "Verbunden" : "Getrennt",
+  drawTextC(g_connected ? "Connected" : "Disconnected",
             158, &FreeSans9pt7b, g_connected ? COL_ARROW : COL_RED);
   drawTextC(String("v") + FW_VERSION, 184, &FreeSans9pt7b, COL_DIM);
 }
@@ -489,14 +489,14 @@ void drawInfo() {
 
 void drawMedia() {
   gfx->fillScreen(COL_BG);
-  drawTextC("Musik", 44, &FreeSansBold12pt7b, COL_DIST);
+  drawTextC("Music", 44, &FreeSansBold12pt7b, COL_DIST);
 
   if (g_mediaState == 0) {
-    drawTextC("Keine Wiedergabe", CY + 10, &FreeSans9pt7b, COL_STREET);
+    drawTextC("Nothing playing", CY + 10, &FreeSans9pt7b, COL_STREET);
     return;
   }
 
-  drawTextC(fitStreet(g_mediaTitle.length() ? g_mediaTitle : "Unbekannt",
+  drawTextC(fitStreet(g_mediaTitle.length() ? g_mediaTitle : "Unknown",
                       &FreeSans9pt7b, 190), 88, &FreeSans9pt7b, COL_DIST);
   drawTextC(fitStreet(g_mediaArtist, &FreeSans9pt7b, 180),
             114, &FreeSans9pt7b, COL_STREET);
@@ -665,14 +665,14 @@ void applyPayload(const String &payload) {
 class ServerCallbacks : public NimBLEServerCallbacks {
   void onConnect(NimBLEServer *s, NimBLEConnInfo &info) override {
     g_connected = true; g_dirtyAll = true;
-    Serial.println("[BLE] verbunden");
+    Serial.println("[BLE] connected");
   }
   void onDisconnect(NimBLEServer *s, NimBLEConnInfo &info, int reason) override {
     g_connected = false; g_dirtyAll = true;
     g_lastPayload = "";          // beim Reconnect neu zeichnen
     g_maneuver = "";
     g_iconValid = false;
-    Serial.println("[BLE] getrennt -> Advertising erneut");
+    Serial.println("[BLE] disconnected -> advertising again");
     NimBLEDevice::startAdvertising();
   }
 };
@@ -690,7 +690,7 @@ class IconCharCallbacks : public NimBLECharacteristicCallbacks {
     if (v.size() >= 3 && v[0] == 'I' && v[1] == 0 && v[2] == 0) {
       g_iconValid = false;
       g_dirtyIcon = true;
-      Serial.println("[NAV] Icon geloescht (Vektor-Fallback)");
+      Serial.println("[NAV] icon cleared (vector fallback)");
       return;
     }
     // Format: 'I', Breite, Hoehe, danach Breite*Hoehe/8 Byte Pixeldaten
@@ -699,7 +699,7 @@ class IconCharCallbacks : public NimBLECharacteristicCallbacks {
       memcpy(g_iconBits, v.data() + 3, sizeof(g_iconBits));
       g_iconValid = true;
       g_dirtyIcon = true;
-      Serial.println("[NAV] Icon empfangen");
+      Serial.println("[NAV] icon received");
     } else {
       Serial.printf("[NAV] Icon verworfen (len=%u)\n", (unsigned)v.size());
     }
@@ -822,8 +822,8 @@ void batteryInit() {
   Wire.beginTransmission(IP5306_ADDR);
   g_ip5306 = (Wire.endTransmission() == 0);
   Serial.printf("[BAT] IP5306 (I2C) %s\n",
-                g_ip5306 ? "gefunden -> Akkuanzeige aktiv"
-                         : "antwortet nicht -> keine Akkudaten verfuegbar");
+                g_ip5306 ? "found -> battery display active"
+                         : "no response -> no battery data available");
 }
 
 // liefert true, wenn sich Fuellstand oder Ladestatus geaendert haben
@@ -849,7 +849,7 @@ void setBacklight(bool on) {
 
 // ===================== Deep Sleep =====================
 void goToSleep() {
-  Serial.println("[PWR] 10 min ohne Verbindung -> Deep Sleep (Wecken per Touch)");
+  Serial.println("[PWR] 10 min without connection -> deep sleep (touch to wake)");
   Serial.flush();
 
   setBacklight(false);
@@ -882,13 +882,13 @@ void setup() {
   delay(200);
   Serial.println("\n[BOOT] maps_ble_display");
   if (esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_GPIO)
-    Serial.println("[PWR] Aufgewacht durch Touch");
+    Serial.println("[PWR] woke up by touch");
 
   // Display + Backlight (Hold aus einem evtl. Deep Sleep wieder loesen)
   gpio_hold_dis((gpio_num_t)TFT_BL);
   pinMode(TFT_BL, OUTPUT);
   if (!gfx->begin()) {
-    Serial.println("[GFX] begin() fehlgeschlagen!");
+    Serial.println("[GFX] begin() failed!");
   }
   gfx->fillScreen(COL_BG);
   redraw();
@@ -936,7 +936,7 @@ void setup() {
   adv->setScanResponseData(scanData);
   NimBLEDevice::startAdvertising();
 
-  Serial.println("[BLE] Advertising als 'Drive Assistant'");
+  Serial.println("[BLE] advertising as 'Drive Assistant'");
 
   g_lastActivity = millis();   // Sleep-Timer startet ab jetzt
 }
@@ -977,7 +977,7 @@ void loop() {
     case TE_SWIPE_UP:
     case TE_SWIPE_DOWN:
       // Hook fuer kuenftige Menuepunkte (z.B. Helligkeit, Einstellungen)
-      Serial.println("[UI] Wischen hoch/runter (noch unbelegt)");
+      Serial.println("[UI] swipe up/down (unassigned)");
       break;
     default:
       break;
