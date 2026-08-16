@@ -93,7 +93,7 @@ keeps getting better. Coming up:
   designed from the ground up
 - **A rugged case with four physical buttons** — ready for every ride
 - **The companion app on the Play Store** — set up in seconds
-- **More app integrations** (e.g. Outdooractive) — one display, many apps
+- **More app integrations** — one display, many apps
 - **A project website** — everything around Drive Assistant in one place
 
 Wishes and suggestions for any of this: open a GitHub issue!
