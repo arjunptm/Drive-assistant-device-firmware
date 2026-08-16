@@ -86,18 +86,13 @@ three steps:
 
 ## What's coming (roadmap)
 
-Drive Assistant is actively developed — from the community, for the
-community. Planned next:
+Drive Assistant is actively developed. Planned next:
 
-- **Custom PCB and a DIY kit** — lower profile, proper mounting points,
-  battery level indicator, power on/off handled by the processor instead of
-  a side switch.
-- **A case designed for the bike** — with four physical buttons around the
-  display rim instead of touch, which is hard to hit on a small display
-  while riding; sealed behind a flexible front plate.
-- **The app on the Play Store** (an Apple option is being looked into).
-- **More app integrations** beyond Google Maps — e.g. Outdooractive.
-- **A project website** with parts lists and build guides.
+- **Custom PCB and a DIY kit**
+- **A case with four physical buttons**
+- **The app on the Play Store**
+- **More app integrations** (e.g. Outdooractive)
+- **A project website**
 
 Wishes and suggestions for any of this: open a GitHub issue!
 
