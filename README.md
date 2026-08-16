@@ -91,8 +91,10 @@ Install the companion
 
 ## What's coming (roadmap)
 
-This is just the beginning — Drive Assistant is actively developed and
-keeps getting better. Coming up:
+This is just the beginning — today's off-the-shelf board and the Google
+Maps integration are the starting point, not the destination. The vision:
+hardware built specifically for the job, and one display that speaks to
+many apps. Coming up:
 
 - **A custom PCB and a DIY kit** — the next generation of the device,
   designed from the ground up
