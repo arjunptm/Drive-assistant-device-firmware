@@ -19,6 +19,10 @@ Your phone does the navigating; Drive Assistant just shows it. That means:
   discontinued by a business decision. Feedback, wishes and ideas are very
   welcome — just open an issue here on GitHub.
 
+This repository contains the **device firmware**. The companion **Android
+app** lives in its own repository:
+**[Drive-assistant-android-app](https://github.com/DEMP1993/Drive-assistant-android-app)**.
+
 > **Honest note:** Google Maps has no official interface for live navigation
 > data. The companion Android app reads the ongoing Maps *notification* and
 > interprets it. This works well, but can depend on the Maps version and
@@ -72,9 +76,10 @@ already set correctly for the ESP32-2424S012 board.)
 
 ## Connect your phone
 
-Install the companion **Drive Assistant Android app** (separate repository;
-Play Store release is planned — see roadmap). The app guides you through
-three steps:
+Install the companion
+**[Drive Assistant Android app](https://github.com/DEMP1993/Drive-assistant-android-app)**
+(build instructions are in that repository; a Play Store release is planned
+— see roadmap). The app guides you through three steps:
 
 1. **Allow notification access** — needed so the app can read the Google
    Maps navigation notification.
