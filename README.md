@@ -14,7 +14,7 @@ Your phone does the navigating; Drive Assistant just shows it. That means:
   data; its display stays dark. Much longer riding/driving time without
   charging.
 - **Small, cheap and practical.** The whole device is built from one
-  ready-made ~$10 board — no soldering, no wiring.
+  inexpensive ready-made board — no soldering, no wiring.
 - **Open source.** Because the community can keep it up to date, it won't be
   discontinued by a business decision. Feedback, wishes and ideas are very
   welcome — just open an issue here on GitHub.
@@ -41,7 +41,7 @@ Your phone does the navigating; Drive Assistant just shows it. That means:
 
 | Part | Note |
 |------|------|
-| **ESP32-2424S012** board | Ready-made board: ESP32-C3 with a round 1.28″ touch display already attached. A few euros/dollars on AliExpress & co. |
+| **ESP32-2424S012** board | Ready-made board: ESP32-C3 with a round 1.28″ touch display already attached. Inexpensive and easy to find online (AliExpress & co.). |
 | USB-C cable | For flashing (and for power in the car) |
 | Android phone | With Google Maps; the companion app connects it to the display |
 
