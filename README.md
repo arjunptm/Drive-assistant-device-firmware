@@ -19,6 +19,10 @@ Your phone does the navigating; Drive Assistant just shows it. That means:
   discontinued by a business decision. Feedback, wishes and ideas are very
   welcome — just open an issue here on GitHub.
 
+🌐 **Project website: [getdriveassistant.com](https://getdriveassistant.com)** —
+the easiest place to start: what the device is, which boards are supported
+and a step-by-step build guide.
+
 This repository contains the **device firmware**. The companion **Android
 app** lives in its own repository:
 **[Drive-assistant-android-app](https://github.com/DEMP1993/Drive-assistant-android-app)**.
@@ -55,7 +59,9 @@ see roadmap).
 
 ## Build it: flash the firmware
 
-You only do this once, using the free Arduino IDE:
+You only do this once, using the free Arduino IDE (an illustrated version of
+this guide is on the website:
+[getdriveassistant.com/build.html](https://getdriveassistant.com/build.html)):
 
 1. Install the [Arduino IDE](https://www.arduino.cc/en/software).
 2. In the **Boards Manager**, install **esp32 by Espressif**.
@@ -101,9 +107,10 @@ many apps. Coming up:
 - **A rugged case with four physical buttons** — ready for every ride
 - **The companion app on the Play Store** — set up in seconds
 - **More app integrations** — one display, many apps
-- **A project website** — everything around Drive Assistant in one place
 
-Wishes and suggestions for any of this: open a GitHub issue!
+The roadmap is kept up to date on the website:
+[getdriveassistant.com](https://getdriveassistant.com#roadmap). Wishes and
+suggestions for any of this: open a GitHub issue!
 
 ## For developers
 
