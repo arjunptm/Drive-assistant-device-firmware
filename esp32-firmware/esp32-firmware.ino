@@ -118,7 +118,7 @@ Arduino_GFX *gfx = new Arduino_GC9A01(
 #define STREET_RECT_H 28
 #define STREET_MAX_W 150                // nutzbare Breite unten im runden Display
 
-#define FW_VERSION "1.7"
+#define FW_VERSION "1.71"
 
 // ===================== Auto-Sleep =====================
 // Nach 10 Minuten ohne BLE-Verbindung (und ohne Touch) geht das Geraet in
