@@ -129,7 +129,7 @@ This project is **source-available** under the
 share it freely for **personal and other noncommercial purposes** — building
 one for yourself or your friends is exactly what it's for.
 **Commercial use requires a separate license** — contact
-<poehlermarius@gmail.com>.
+<info@getdriveassistant.com>.
 
 Third-party components:
 

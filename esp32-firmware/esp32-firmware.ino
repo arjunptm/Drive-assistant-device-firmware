@@ -1,7 +1,7 @@
 /*
  * Drive Assistant  -  ESP32-Firmware  (Projektname intern: maps_ble_display)
  * ------------------------------------------------------------
- * Copyright (c) 2026 Marius Poehler (poehlermarius@gmail.com)
+ * Copyright (c) 2026 Marius Poehler (info@getdriveassistant.com)
  * Lizenz: PolyForm Noncommercial 1.0.0 - siehe LICENSE.md im Repo.
  * Kommerzielle Nutzung nur mit separater Lizenz.
  * ------------------------------------------------------------
