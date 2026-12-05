@@ -657,8 +657,7 @@ void applyPayload(const String &payload) {
   if (wasNav != isNav) g_dirtyAll = true;  // Ansichtswechsel -> Vollbild
   if (!isNav) g_iconValid = false;         // Navi zu Ende -> Icon verwerfen
 
-  Serial.printf("[NAV] m='%s' d='%s' s='%s'\n",
-                g_maneuver.c_str(), g_distance.c_str(), g_street.c_str());
+  Serial.println("[NAV] update");
 }
 
 // ===================== BLE-Callbacks =====================
@@ -723,8 +722,7 @@ class MediaCharCallbacks : public NimBLECharacteristicCallbacks {
       g_mediaTitle  = ti;
       g_mediaArtist = ar;
       g_dirtyMedia  = true;
-      Serial.printf("[MEDIA] state=%u '%s' - '%s'\n",
-                    state, ti.c_str(), ar.c_str());
+      Serial.println("[MEDIA] update");
     }
   }
 };
