@@ -13,6 +13,9 @@ struct LiveData {
     memset(navigation, 0, sizeof(navigation));
     memset(media, 0, sizeof(media));
   }
+  bool startWithClock(const uint8_t *data, size_t size, uint32_t now) {
+    return data && size == 4 && data[0] == 'T' && apply(data, size, now);
+  }
   bool apply(const uint8_t *data, size_t size, uint32_t now) {
     if (!data || size < 2 || size > sizeof(navigation)) return false;
     if (data[0] == 'T') {

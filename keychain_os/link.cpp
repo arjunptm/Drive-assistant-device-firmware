@@ -3,10 +3,16 @@
 #include <Preferences.h>
 #include <nimble/nimble/host/include/host/ble_hs.h>
 #include <nimble/nimble/host/include/host/ble_sm.h>
+#include <nimble/nimble/host/services/gap/include/services/gap/ble_svc_gap.h>
+#include <nimble/nimble/host/services/gatt/include/services/gatt/ble_svc_gatt.h>
 #include <nimble/porting/nimble/include/nimble/nimble_port.h>
 
 namespace {
 constexpr uint16_t psm = 0x0081, mtu = 256;
+const ble_uuid128_t serviceId = BLE_UUID128_INIT(
+    0x20,0x8a,0x29,0x73,0x9d,0x6c,0x99,0x91,0x28,0x4b,0x94,0x21,0xcb,0xc1,0xd6,0x87);
+const ble_uuid128_t channelId = BLE_UUID128_INIT(
+    0x20,0x8a,0x29,0x73,0x9d,0x6c,0x99,0x91,0x28,0x4b,0x94,0x21,0xcc,0xc1,0xd6,0x87);
 constexpr uint16_t noPeer = BLE_HS_CONN_HANDLE_NONE;
 Preferences prefs;
 ble_addr_t owner{};
@@ -17,7 +23,7 @@ uint32_t deadline;
 LinkView state{}, published{};
 portMUX_TYPE viewLock = portMUX_INITIALIZER_UNLOCKED;
 ble_npl_event work;
-ble_npl_callout expiry;
+ble_npl_callout expiry, idle;
 enum Action { Open, Match, Reject, Forget, Control, SetClock };
 struct Request { Action action; uint32_t generation; char command; };
 QueueHandle_t requests;
@@ -47,10 +53,39 @@ bool secureBond(const ble_addr_t &address) {
   explicit_bzero(&bond, sizeof(bond));
   return ok;
 }
+bool authenticated(uint16_t handle, ble_gap_conn_desc &d) {
+  return handle == peer && !ble_gap_conn_find(handle, &d) &&
+         protectedLink(d) && secureBond(d.peer_id_addr);
+}
+bool eligible(uint16_t handle, ble_gap_conn_desc &d) {
+  return authenticated(handle, d) &&
+         (currentOwner(d) || (!state.enrolled && matched && windowOpen()));
+}
 bool allowed(uint16_t handle) {
   ble_gap_conn_desc d{};
-  return handle == peer && !ble_gap_conn_find(handle, &d) &&
-         currentOwner(d) && protectedLink(d) && secureBond(owner);
+  return state.connected && authenticated(handle, d) && currentOwner(d);
+}
+int readChannel(uint16_t handle, uint16_t, ble_gatt_access_ctxt *ctx, void *) {
+  ble_gap_conn_desc d{};
+  if (ctx->op != BLE_GATT_ACCESS_OP_READ_CHR) return BLE_ATT_ERR_WRITE_NOT_PERMITTED;
+  if (handle != peer || ble_gap_conn_find(handle, &d) || (!currentOwner(d) && !windowOpen()))
+    return BLE_ATT_ERR_INSUFFICIENT_AUTHOR;
+  const uint8_t value[] = {uint8_t(psm), uint8_t(psm >> 8)};
+  return os_mbuf_append(ctx->om, value, sizeof(value)) ? BLE_ATT_ERR_INSUFFICIENT_RES : 0;
+}
+bool startDiscovery() {
+  static ble_gatt_chr_def chars[2]{};
+  chars[0].uuid = &channelId.u;
+  chars[0].access_cb = readChannel;
+  chars[0].flags = BLE_GATT_CHR_F_READ;
+  static ble_gatt_svc_def services[2]{};
+  services[0].type = BLE_GATT_SVC_TYPE_PRIMARY;
+  services[0].uuid = &serviceId.u;
+  services[0].characteristics = chars;
+  ble_gatts_reset();
+  ble_svc_gap_init();
+  ble_svc_gatt_init();
+  return !ble_gatts_count_cfg(services) && !ble_gatts_add_svcs(services) && !ble_gatts_start();
 }
 void clearSession() {
   channel = nullptr;
@@ -62,9 +97,8 @@ void clearSession() {
 void drop(uint16_t handle) { ble_gap_terminate(handle, BLE_ERR_REM_USER_CONN_TERM); }
 int gapEvent(ble_gap_event *, void *);
 int advertise() {
-  // Project-specific service UUID, in Bluetooth little-endian order.
-  uint8_t advertisement[] = {2, 1, 6, 17, 7, 0x20,0x8a,0x29,0x73,0x9d,0x6c,0x99,0x91,
-    0x28,0x4b,0x94,0x21,0xcb,0xc1,0xd6,0x87};
+  uint8_t advertisement[21] = {2, 1, 6, 17, 7};
+  memcpy(advertisement + 5, serviceId.value, sizeof(serviceId.value));
   uint8_t scan[] = {11, 9, 'K','e','y','c','h','a','i','n','O','S'};
   ble_gap_adv_params p{};
   p.conn_mode = BLE_GAP_CONN_MODE_UND;
@@ -79,7 +113,13 @@ int gapEvent(ble_gap_event *e, void *) {
       if (e->connect.status) { advertise(); break; }
       peer = e->connect.conn_handle;
       if (ble_gap_conn_find(peer, &d) || (!currentOwner(d) && !windowOpen())) drop(peer);
-      else ble_gap_security_initiate(peer);
+      else {
+        // GATT discovery carries no private data and does not initiate pairing.
+        // Android requests authenticated security when opening the CoC socket.
+        const int32_t remaining = int32_t(deadline - millis());
+        const uint32_t wait = state.enrolling && remaining > 0 ? remaining : 15000;
+        ble_npl_callout_reset(&idle, ble_npl_time_ms_to_ticks32(wait));
+      }
       break;
     case BLE_GAP_EVENT_REPEAT_PAIRING:
       return BLE_GAP_REPEAT_PAIRING_IGNORE;
@@ -92,22 +132,15 @@ int gapEvent(ble_gap_event *e, void *) {
       publish();
       break;
     case BLE_GAP_EVENT_ENC_CHANGE:
-      if (e->enc_change.status || ble_gap_conn_find(peer, &d) || !protectedLink(d) || !secureBond(d.peer_id_addr)) {
-        drop(peer);
-      } else if (!currentOwner(d)) {
-        if (!state.enrolled && matched && windowOpen() &&
-            prefs.putBytes("owner", &d.peer_id_addr, sizeof(owner)) == sizeof(owner)) {
-          owner = d.peer_id_addr;
-          state.enrolled = true;
-          state.enrolling = false;
-        } else drop(peer);
-      }
+      if (e->enc_change.status || !eligible(e->enc_change.conn_handle, d)) drop(e->enc_change.conn_handle);
       state.comparison = -1;
       publish();
       break;
     case BLE_GAP_EVENT_DISCONNECT:
       peer = noPeer;
+      ble_npl_callout_stop(&idle);
       clearSession();
+      if (!state.enrolled && NimBLEDevice::getNumBonds()) NimBLEDevice::deleteAllBonds();
       publish();
       advertise();
       break;
@@ -123,34 +156,70 @@ int receiveNext(ble_l2cap_chan *ch) {
   if (rc) os_mbuf_free_chain(buf);
   return rc;
 }
+bool sendByte(char value) {
+  auto *buf = ble_hs_mbuf_from_flat(&value, 1);
+  if (!buf) return false;
+  int rc = ble_l2cap_send(channel, buf);
+  // These error paths leave ownership with the caller in NimBLE 2.3.7.
+  if (rc == BLE_HS_EBUSY || rc == BLE_HS_EBADDATA) os_mbuf_free_chain(buf);
+  return rc == 0 || rc == BLE_HS_ESTALLED;
+}
+bool beginSession(uint16_t handle, const uint8_t *frame, size_t length) {
+  ble_gap_conn_desc d{};
+  if (!eligible(handle, d) || !state.startWithClock(frame, length, millis())) return false;
+  if (!state.enrolled) {
+    if (prefs.putBytes("owner", &d.peer_id_addr, sizeof(owner)) != sizeof(owner)) return false;
+    owner = d.peer_id_addr;
+    state.enrolled = true;
+    state.enrolling = false;
+  }
+  if (!sendByte('R')) return false;
+  state.connected = true;
+  ble_npl_callout_stop(&idle);
+  publish();
+  return true;
+}
 int channelEvent(ble_l2cap_event *e, void *) {
+  ble_gap_conn_desc d{};
   switch (e->type) {
     case BLE_L2CAP_EVENT_COC_ACCEPT:
-      if (channel || !allowed(e->accept.conn_handle)) return BLE_HS_EAUTHEN;
+      if (channel || !eligible(e->accept.conn_handle, d)) return BLE_HS_EAUTHEN;
       return receiveNext(e->accept.chan);
     case BLE_L2CAP_EVENT_COC_CONNECTED:
       if (e->connect.status) break;
-      if (!allowed(e->connect.conn_handle)) { drop(e->connect.conn_handle); break; }
+      if (!eligible(e->connect.conn_handle, d)) { drop(e->connect.conn_handle); break; }
       channel = e->connect.chan;
-      state.connected = true;
-      publish();
       break;
     case BLE_L2CAP_EVENT_COC_DATA_RECEIVED: {
       auto *buf = e->receive.sdu_rx;
       uint16_t n = OS_MBUF_PKTLEN(buf);
       uint8_t frame[mtu];
-      if (channel == e->receive.chan && allowed(e->receive.conn_handle) && n <= mtu &&
-          !os_mbuf_copydata(buf, 0, n, frame) && state.apply(frame, n, millis())) publish();
+      const auto handle = e->receive.conn_handle;
+      const bool ready = state.connected;
+      const bool valid = channel == e->receive.chan && n > 0 && n <= mtu &&
+                   !os_mbuf_copydata(buf, 0, n, frame);
       os_mbuf_free_chain(buf);
-      if (receiveNext(e->receive.chan)) drop(e->receive.conn_handle);
+      if (!valid || (ready ? !allowed(handle) : !beginSession(handle, frame, n))) {
+        drop(handle);
+        break;
+      }
+      // beginSession consumes and validates the initial clock. Later frames
+      // can update the existing session only for its authenticated owner.
+      if (ready && state.apply(frame, n, millis())) publish();
+      if (receiveNext(e->receive.chan)) drop(handle);
       break;
     }
     case BLE_L2CAP_EVENT_COC_DISCONNECTED:
+      if (channel != e->disconnect.chan) break;
       clearSession();
       publish();
+      if (peer != noPeer) drop(peer);
       break;
   }
   return 0;
+}
+void idleExpired(ble_npl_event *) {
+  if (peer != noPeer && !state.connected) drop(peer);
 }
 void expire(ble_npl_event *) {
   if (!state.enrolling) return;
@@ -194,11 +263,7 @@ void process(ble_npl_event *) {
       if (ble_sm_inject_io(peer, &io)) { matched = false; drop(peer); }
       state.comparison = -1; publish();
     } else if (r.action == Control && r.generation == state.generation && channel && allowed(peer)) {
-      auto *buf = ble_hs_mbuf_from_flat(&r.command, 1);
-      if (buf) {
-        int rc = ble_l2cap_send(channel, buf);
-        if (rc == BLE_HS_EBUSY || rc == BLE_HS_EBADDATA) os_mbuf_free_chain(buf);
-      }
+      sendByte(r.command);
     }
   }
 }
@@ -219,8 +284,9 @@ bool startLink() {
   NimBLEDevice::setSecurityIOCap(BLE_HS_IO_DISPLAY_YESNO);
   ble_npl_event_init(&work, process, nullptr);
   ble_npl_callout_init(&expiry, nimble_port_get_dflt_eventq(), expire, nullptr);
+  ble_npl_callout_init(&idle, nimble_port_get_dflt_eventq(), idleExpired, nullptr);
   publish();
-  return !ble_l2cap_create_server(psm, mtu, channelEvent, nullptr) && !advertise();
+  return startDiscovery() && !ble_l2cap_create_server(psm, mtu, channelEvent, nullptr) && !advertise();
 }
 LinkView snapshot() {
   portENTER_CRITICAL(&viewLock);
