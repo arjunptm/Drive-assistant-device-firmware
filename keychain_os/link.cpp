@@ -1,3 +1,4 @@
+#if !defined(KEYCHAIN_M7_SHELL)
 #include "link.h"
 #include <NimBLEDevice.h>
 #include <Preferences.h>
@@ -299,3 +300,4 @@ void openEnrollment() { post(Open); }
 void confirmComparison(uint32_t generation, bool accept) { post(accept ? Match : Reject, generation); }
 void forgetPhone() { post(Forget); }
 void sendControl(char command) { post(Control, snapshot().generation, command); }
+#endif

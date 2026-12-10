@@ -1,4 +1,81 @@
 #include "board.h"
+#if defined(KEYCHAIN_M7_SHELL)
+#include <esp_ota_ops.h>
+#include <esp_system.h>
+
+// Let the shell confirm a pending selection after board initialization and a home draw.
+extern "C" bool verifyRollbackLater() { return true; }
+
+static bool shellReady;
+static constexpr uint8_t bluePin = 1;
+
+static void home(const char *status) {
+  screen.fillScreen(0);
+  screen.drawCircle(233, 233, 210, 0x2468);
+  screen.setTextColor(0xffff);
+  screen.setTextSize(4);
+  screen.setCursor(101, 170);
+  screen.print("Keychain OS");
+  screen.setTextSize(2);
+  screen.setCursor(101, 245);
+  screen.print("Hold blue for MiniNav");
+  screen.setCursor(101, 280);
+  screen.print(status);
+}
+
+void setup() {
+  Serial.begin(115200);
+  esp_ota_img_states_t state;
+  const bool pending = esp_ota_get_state_partition(esp_ota_get_running_partition(), &state) == ESP_OK &&
+                       state == ESP_OTA_IMG_PENDING_VERIFY;
+  if (!beginBoard()) {
+    Serial.println("Keychain OS board initialization failed");
+    if (pending && esp_ota_check_rollback_is_possible()) esp_ota_mark_app_invalid_rollback_and_reboot();
+    return;
+  }
+  home("");
+  if (pending) {
+    ESP_ERROR_CHECK(esp_ota_mark_app_valid_cancel_rollback());
+  }
+  Serial.println("Keychain OS shell ready");
+  shellReady = true;
+}
+
+void loop() {
+  delay(20);
+  if (!shellReady) return;
+  static bool raw, stable, armed;
+  static uint32_t changed, pressed;
+  const uint32_t now = millis();
+  const bool down = digitalRead(bluePin) == LOW;
+  if (down != raw) { raw = down; changed = now; }
+  if (now - changed < 30) return;
+  if (!armed) {
+    armed = !raw;
+    return;
+  }
+  if (stable == raw) return;
+  stable = raw;
+  if (stable) {
+    pressed = now;
+    return;
+  }
+  if (now - pressed < 2000) return;
+  const auto *running = esp_ota_get_running_partition();
+  const auto *target = esp_partition_find_first(ESP_PARTITION_TYPE_APP,
+                                                ESP_PARTITION_SUBTYPE_APP_OTA_1, "mininav");
+  const auto result = running && running->subtype == ESP_PARTITION_SUBTYPE_APP_OTA_0 &&
+                      target ? esp_ota_set_boot_partition(target) : ESP_ERR_NOT_FOUND;
+  if (result != ESP_OK) {
+    Serial.printf("MiniNav switch rejected: %s\n", esp_err_to_name(result));
+    home("Switch failed");
+    return;
+  }
+  Serial.println("Owner selected MiniNav");
+  esp_restart();
+}
+
+#else
 #include "link.h"
 
 enum Page { Home, Navigation, Music, Settings };
@@ -40,7 +117,6 @@ static void fields(const char *value) {
     text = text.substring(cut + 1);
   }
 }
-
 static void draw(const LinkView &v, uint32_t now) {
   screen.fillScreen(0);
   screen.drawCircle(233, 233, 210, 0x2468);
@@ -132,3 +208,4 @@ void loop() {
     lastDraw = now;
   }
 }
+#endif
