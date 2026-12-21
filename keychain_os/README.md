@@ -4,6 +4,8 @@ This Arduino target uses the StopWatch ESP32-S3, CO5300 display and two buttons.
 
 The board layer uses the pinned Arduino GFX CO5300 driver and the expander and pin assignments from the existing Espressif StopWatch BSP. It reads the CST816-family touch register layout provisionally. Check both C152 hardware revisions against the manufacturer recovery release and validate each delivered unit's touch hardware. Buttons cover page navigation, clock entry, pairing, forgetting and play/pause. Touch adds previous/next on the music page. Directions use textual maneuver, distance and street fields. The device's dedicated power switch remains under factory hardware control.
 
+The secure standalone validation candidate reuses the early M7 shell's tested 100 kHz I²C, bounded expander readiness and button pull-up setup, and draws home before starting the BLE stack. The standalone BLE variant still requires physical validation. The historical shell remains available with its separate build flag and shared layout. Use the standalone candidate and matching secure companion for initial M5; the owner-approved native gesture mapping is a subsequent implementation stage.
+
 ## Build and host test
 
 Use Arduino CLI 1.6.0, Espressif core 3.1.3, GFX Library for Arduino 1.5.5 and NimBLE-Arduino 2.3.7. The portable CLI and directory activation follow the central Windows build guide. In the firmware repository, run the following with a separate build directory.

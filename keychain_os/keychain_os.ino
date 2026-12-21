@@ -166,6 +166,10 @@ void setup() {
   Serial.begin(115200);
   panelReady = beginBoard();
   if (!panelReady) { Serial.println("Panel initialization failed"); return; }
+  // Show the local home view before starting the independent phone link.
+  LinkView initial{};
+  initial.comparison = -1;
+  draw(initial, millis());
   if (!startLink()) { label(190, "BLE unavailable"); panelReady = false; return; }
   shown = snapshot();
   draw(shown, millis());

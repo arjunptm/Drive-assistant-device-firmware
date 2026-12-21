@@ -22,7 +22,7 @@ static bool updatePins(uint8_t reg, uint8_t clear, uint8_t set) {
 }
 
 bool beginBoard() {
-#if defined(KEYCHAIN_M7_SHELL)
+  // Reuse the C152 startup sequence exercised by the switching shell.
   pinMode(2, INPUT_PULLUP);
   pinMode(1, INPUT_PULLUP);
   if (!Wire.begin(47, 48, 100000)) return false;
@@ -40,11 +40,6 @@ bool beginBoard() {
     if (attempt < 20) delay(200);
   }
   if (!ready) return false;
-#else
-  pinMode(2, INPUT);
-  pinMode(1, INPUT);
-  if (!Wire.begin(47, 48, 400000)) return false;
-#endif
   constexpr uint8_t reset = (1 << 4) | (1 << 5);
   constexpr uint8_t enable = 1 << 7;
   if (!updatePins(0x13, enable | reset, 0) ||

@@ -7,3 +7,5 @@ Keep personal setup, paths, machine details, accessory identities, raw logs and 
 Use a focused branch and PR. Keep source changes independent across firmware projects. Preserve existing user changes. Merge only with explicit approval.
 
 Build the separate S3 candidate from [keychain_os](keychain_os/README.md) with its own output directory and pins. Keep the C3 target available for baseline comparison. The central audit applies to the matching secure StopWatch and Android branches. Record hardware revision and all physical acceptance evidence privately.
+
+Follow the central [native-first decisions](../smart-keychain/docs/native-first.md). Validate secure standalone native and companion together before integrating BLE into the shared-layout shell. Reuse the shell's demonstrated bounded C152 board readiness sequence. Preserve the shell build mode and its matching shared MiniNav image. The accepted native control design is the next implementation target after the controlled pairing/connection baseline; retain the current validation UI for M5.
