@@ -107,15 +107,28 @@ static void label(int y, const char *text, uint8_t size = 2) {
   screen.setCursor(82, y);
   screen.print(text);
 }
-static void fields(const char *value) {
+static void fields(const char *value, bool navigation) {
   String text(value);
+  screen.setTextWrap(false);
   for (int i = 0; i < 3; i++) {
     int cut = text.indexOf('|');
     String field = cut < 0 ? text : text.substring(0, cut);
-    label(164 + i * 38, field.substring(0, 25).c_str());
+    // 380 px fits inside the circle even at the top row. Classic cells are 6x8.
+    if (field.length() > 31) field = field.substring(0, 28) + "...";
+    for (int size = navigation && i == 1 ? 4 : 3; size >= 2; --size) {
+      screen.setTextSize(size);
+      int16_t x, y;
+      uint16_t width, height;
+      screen.getTextBounds(field.c_str(), 0, 0, &x, &y, &width, &height);
+      if (width > 380) continue;
+      screen.setCursor(233 - width / 2 - x, 176 + i * 40 - height / 2 - y);
+      screen.print(field);
+      break;
+    }
     if (cut < 0) break;
     text = text.substring(cut + 1);
   }
+  screen.setTextWrap(true);
 }
 static void draw(const LinkView &v, uint32_t now) {
   screen.fillScreen(0);
@@ -140,9 +153,9 @@ static void draw(const LinkView &v, uint32_t now) {
     label(260, v.connected ? "Phone connected" : "Phone offline");
     label(290, "B: set clock");
   } else if (page == Navigation) {
-    if (*v.navigation) fields(v.navigation); else label(195, "No active direction");
+    if (*v.navigation) fields(v.navigation, true); else label(195, "No active direction");
   } else if (page == Music) {
-    if (*v.media) fields(v.media); else label(195, "No active music");
+    if (*v.media) fields(v.media, false); else label(195, "No active music");
     label(288, "<    Play/Pause    >");
   } else if (confirmingForget) {
     label(182, "Forget this phone?");
