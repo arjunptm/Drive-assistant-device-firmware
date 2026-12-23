@@ -80,7 +80,7 @@ void loop() {
 
 enum Page { Home, Navigation, Music, Settings };
 static Page page = Home;
-static bool confirmingForget, challengeReady;
+static bool confirmingForget;
 static bool editingClock;
 static unsigned editHours, editMinutes;
 static LinkView shown;
@@ -121,14 +121,6 @@ static void draw(const LinkView &v, uint32_t now) {
   screen.fillScreen(0);
   screen.drawCircle(233, 233, 210, 0x2468);
   screen.setTextColor(0xffff);
-  if (v.comparison >= 0) {
-    label(140, "Compare on phone");
-    char digits[8];
-    snprintf(digits, sizeof(digits), "%06ld", (long)v.comparison);
-    label(204, digits, 5);
-    label(290, "A: reject   B: match");
-    return;
-  }
   if (editingClock) {
     char time[8];
     snprintf(time, sizeof(time), "%02u:%02u", editHours, editMinutes);
@@ -156,8 +148,17 @@ static void draw(const LinkView &v, uint32_t now) {
     label(182, "Forget this phone?");
     label(230, "A: cancel   B: forget");
   } else {
-    label(175, v.enrolling ? "Pairing window open" : v.enrolled ? "Phone enrolled" : "No enrolled phone");
-    label(226, v.enrolled ? "Hold B: forget" : "B: pair for 60s");
+    label(150, v.enrolling ? "Pairing window open" : v.enrolled ? "Phone enrolled" : "No enrolled phone");
+    label(181, v.enrolled ? "Hold B: forget" : "B: pair for 60s");
+    if (v.trace.disconnect >= 0 || v.connected) {
+      char line[48];
+      snprintf(line, sizeof(line), "ENC:%d K:%d", v.trace.encryption, v.trace.keyBytes);
+      label(218, line);
+      snprintf(line, sizeof(line), "Sub:%d Clock:%d", v.trace.subscription, v.trace.clockWrite);
+      label(248, line);
+      snprintf(line, sizeof(line), "Stop:%s DC:%d", v.trace.stop, v.trace.disconnect);
+      label(278, line);
+    }
   }
   label(337, "A: next page");
 }
@@ -168,7 +169,6 @@ void setup() {
   if (!panelReady) { Serial.println("Panel initialization failed"); return; }
   // Show the local home view before starting the independent phone link.
   LinkView initial{};
-  initial.comparison = -1;
   draw(initial, millis());
   if (!startLink()) { label(190, "BLE unavailable"); panelReady = false; return; }
   shown = snapshot();
@@ -183,12 +183,7 @@ void loop() {
   int a = yellow.release(now), b = blue.release(now), x, y;
   bool tap = touchDown(x, y);
   LinkView v = snapshot();
-  if (v.comparison >= 0) {
-    if (shown.comparison != v.comparison || shown.generation != v.generation) challengeReady = false;
-    else if (!yellow.stable && !blue.stable && !a && !b) challengeReady = true;
-    if (challengeReady && shown.generation == v.generation && (a || b))
-      confirmComparison(v.generation, !a && b);
-  } else if (editingClock) {
+  if (editingClock) {
     if (a) editHours = (editHours + 1) % 24;
     if (b == 1) editMinutes = (editMinutes + 1) % 60;
     if (b == 2) { setClock(editHours * 3600 + editMinutes * 60); editingClock = false; }
