@@ -13,3 +13,5 @@ Follow the central [native-first decisions](../smart-keychain/docs/native-first.
 Follow the current central transport decision and keychain_os/README.md. Keep peer and bond data private. Preserve encrypted access, explicit enrollment and Forget, bounded parsing and clearing on disconnect. Separate historical transport builds from the matching pair under review.
 
 Keep sketch-wide NimBLE flags in keychain_os/build_opt.h so the host C sources and sketch use the same settings. Verify the effective options and linked pairing symbols after library or toolchain changes. See keychain_os/README.md for the distinction between Secure Connections negotiation and ATT access policy.
+
+For Preview 04 read [the standalone artwork contract](keychain_os/README.md#preview-04-artwork). Exercise tests/artwork_test.cpp as well as both prior C++17 suites. Keep K4 optional on the existing authenticated service, IDs link-local, the surface and image cache in PSRAM, and all real wire transcripts and frames private. The nonlinear proximity track is independent of images. Preserve the daily and calibration separation.

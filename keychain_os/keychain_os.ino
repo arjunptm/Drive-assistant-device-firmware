@@ -78,6 +78,7 @@ void loop() {
 #else
 #include "link.h"
 #include "navigation.h"
+#include "artwork.h"
 #include "appearance.h"
 #include <Preferences.h>
 #include <esp_heap_caps.h>
@@ -202,6 +203,7 @@ static void saveBrightness() {
 static void refresh(const LinkView &v, uint32_t now, bool force) {
   // Cache only what is visible. Never keep the other page's private payload.
   static nav::View previous;
+  static uint32_t previousArt, previousEpoch;
   static char media[sizeof(v.media)]{};
   static int minute = -1;
   static bool connected;
@@ -225,15 +227,22 @@ static void refresh(const LinkView &v, uint32_t now, bool force) {
       return;
     }
     const auto next = nav::present(v.connected, v.navigation, awaitingFresh, current);
-    if (!force && next == previous) return;
+    if (!force && next == previous && v.artId == previousArt && v.linkEpoch == previousEpoch) return;
     previous = {};
-    if (nav::render(pixels, next)) {
+    uint8_t *alpha = copyArtwork(v);
+    if (v.artId && !alpha) { forceRefresh = true; return; }
+    const bool rendered = nav::render(pixels, next, alpha);
+    if (alpha) memset(alpha, 0, artwork::plane);
+    if (rendered) {
       // The BLE task can clear guidance while composing. Recheck off-lock
       // before starting the synchronous transfer and discard obsolete work.
       const auto latest = snapshot();
-      if (latest.connected == v.connected && !strcmp(latest.navigation, v.navigation)) {
+      if (latest.linkEpoch == v.linkEpoch && latest.connected == v.connected && latest.artId == v.artId &&
+          latest.navRevision == v.navRevision && !strcmp(latest.navigation, v.navigation)) {
         screen.draw16bitRGBBitmap(0, 0, pixels, nav::side, nav::side);
         previous = next;
+        previousArt = v.artId;
+        previousEpoch = v.linkEpoch;
       } else {
         forceRefresh = true;
       }

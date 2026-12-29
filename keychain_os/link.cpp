@@ -1,5 +1,8 @@
 #if !defined(KEYCHAIN_M7_SHELL)
 #include "link.h"
+#include "artwork.h"
+#include <esp_heap_caps.h>
+#include <new>
 #include <NimBLEDevice.h>
 #include <Preferences.h>
 #include <nimble/nimble/host/include/host/ble_hs.h>
@@ -34,6 +37,16 @@ ble_npl_callout expiry, idle;
 enum Action { Open, Forget, Control, SetClock };
 struct Request { Action action; uint32_t generation; char command; };
 QueueHandle_t requests;
+artwork::Receiver *images;
+uint8_t *uiAlpha;
+SemaphoreHandle_t artLock;
+
+void feedback(const uint8_t *bytes, size_t n) {
+  // Called only inside an authenticated application write on the subscribed peer.
+  if (subscribed && state.connected)
+    if (auto *om = ble_hs_mbuf_from_flat(bytes, n))
+      ble_gatts_notify_custom(peer, controlHandle, om);
+}
 
 void publish() {
   ++state.generation;
@@ -76,6 +89,12 @@ void clearSession() {
   subscribed = false;
   state.connected = false;
   state.clearPrivate();
+  state.artId = state.navRevision = 0;
+  if (images) {
+    xSemaphoreTake(artLock, portMAX_DELAY);
+    images->reset();
+    xSemaphoreGive(artLock);
+  }
 }
 void drop(uint16_t handle, const char *stage) {
   if (handle == peer) {
@@ -158,7 +177,30 @@ int acceptFrame(uint16_t handle, uint16_t, ble_gatt_access_ctxt *ctx, void *) {
   if (!n || n > sizeof(frame) || os_mbuf_copydata(ctx->om, 0, n, frame))
     return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
   if (state.connected) {
+    if (images && (frame[0] == 'G' || frame[0] == 'I')) {
+      const bool guidance = frame[0] == 'G';
+      xSemaphoreTake(artLock, portMAX_DELAY);
+      const bool ok = guidance ? images->guidance(state, frame, n) : images->chunk(frame, n);
+      state.artId = images->visible();
+      state.navRevision = images->revision;
+      const uint32_t id = images->wanted;
+      xSemaphoreGive(artLock);
+      if (!ok) return BLE_ATT_ERR_UNLIKELY;
+      if (guidance || state.artId) publish();
+      if (guidance && id) {
+        // Repeat a cache miss on each fresh snapshot, including after lost feedback.
+        frame[0] = state.artId ? 'H' : 'R';
+        feedback(frame, artwork::header);
+      }
+      return 0;
+    }
     if (!state.apply(frame, n, millis())) return BLE_ATT_ERR_UNLIKELY;
+    if (images && frame[0] == 'N') {
+      xSemaphoreTake(artLock, portMAX_DELAY);
+      images->cancel();
+      state.artId = 0;
+      xSemaphoreGive(artLock);
+    }
     publish();
     return 0;
   }
@@ -173,7 +215,12 @@ int acceptFrame(uint16_t handle, uint16_t, ble_gatt_access_ctxt *ctx, void *) {
     ownerValid = state.enrolled = true;
     state.enrolling = false;
   }
+  ++state.linkEpoch;
   state.connected = true;
+  if (images) {
+    const uint8_t available[] = {'K', '4'};
+    feedback(available, sizeof(available));
+  }
   ble_npl_callout_stop(&idle);
   publish();
   return 0;
@@ -235,6 +282,17 @@ bool startLink() {
   state.enrolled = prefs.isKey("owner");
   if (state.enrolled && prefs.getBytesLength("owner") == sizeof(owner))
     ownerValid = prefs.getBytes("owner", &owner, sizeof(owner)) == sizeof(owner);
+  // Fail closed to ordinary text if optional PSRAM is unavailable.
+  artLock = xSemaphoreCreateMutex();
+  if (artLock) {
+    constexpr size_t bytes = sizeof(artwork::Receiver) + artwork::plane;
+    void *pool = heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (pool) {
+      images = new (pool) artwork::Receiver;
+      images->reset();
+      uiAlpha = reinterpret_cast<uint8_t *>(images + 1);
+    }
+  }
   requests = xQueueCreate(8, sizeof(Request));
   if (!requests || !NimBLEDevice::init("KeychainOS")) return false;
   NimBLEDevice::setSecurityAuth(true, false, true);
@@ -247,6 +305,15 @@ bool startLink() {
   ble_npl_callout_init(&idle, nimble_port_get_dflt_eventq(), idleExpired, nullptr);
   publish();
   return NimBLEDevice::setMTU(247) && startDiscovery() && !advertise();
+}
+uint8_t *copyArtwork(const LinkView &view) {
+  if (!images || !view.artId) return nullptr;
+  xSemaphoreTake(artLock, portMAX_DELAY);
+  auto *s = images->revision == view.navRevision && images->wanted == view.artId
+              ? images->find(view.artId) : nullptr;
+  if (s) memcpy(uiAlpha, s->bytes, artwork::plane);
+  xSemaphoreGive(artLock);
+  return s ? uiAlpha : nullptr;
 }
 LinkView snapshot() {
   portENTER_CRITICAL(&viewLock);

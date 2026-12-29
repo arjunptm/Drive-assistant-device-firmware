@@ -43,7 +43,10 @@ Distance parseDistance(const char *s) {
   else if (a == 'm' && !b) feet = value / .3048f;
   else if (a == 'k' && b == 'm') feet = value * 1000 / .3048f;
   else return {};
-  result.fraction = fmaxf(0, 1 - feet / proximityFeet);
+  const float fraction = feet > halfwayFeet
+      ? .5f * (onsetFeet - feet) / (onsetFeet - halfwayFeet)
+      : 1.f - .5f * feet / halfwayFeet;
+  result.fraction = std::clamp(fraction, 0.f, 1.f);
   return result;
 }
 
@@ -245,10 +248,8 @@ void maneuver(uint16_t *pixels, Symbol m) {
       a.head(313, 269, diagonal, diagonal, 73);
       break;
     case Symbol::UTurn:
-      a.stroke(177, 301, 177, 223);
-      a.curve(225, 223, 48, 180, 360);
-      a.stroke(273, 223, 273, 254);
-      a.head(273, 319, 0, 1);
+      // Neither the legacy token nor the absence of art implies a return side.
+      center(pixels, large, "U-turn", 248);
       break;
     case Symbol::Merge:
       a.stroke(179, 299, 233, 238, 14);
@@ -266,9 +267,49 @@ void maneuver(uint16_t *pixels, Symbol m) {
       break;
   }
 }
+
+// Crop transparent margins and scale proportionally onto the black RGB565
+// surface. Bilinear opacity preserves dim branches and anti-aliased edges.
+bool artwork(uint16_t *pixels, const uint8_t *alpha) {
+  int x0 = artworkSide, y0 = artworkSide, x1 = -1, y1 = -1;
+  for (int y = 0; y < artworkSide; ++y)
+    for (int x = 0; x < artworkSide; ++x)
+      if (alpha[y * artworkSide + x]) {
+        x0 = std::min(x0, x);
+        y0 = std::min(y0, y);
+        x1 = std::max(x1, x);
+        y1 = std::max(y1, y);
+      }
+  if (x0 >= x1 || y0 >= y1) return false;
+  constexpr int size = 166;
+  static_assert(size >= artworkSide && artworkSide <= 256);
+  const int w = x1 - x0 + 1, h = y1 - y0 + 1, span = std::max(w, h);
+  const int cols = (w * size + span / 2) / span;
+  const int rows = (h * size + span / 2) / span;
+  // Q8 source coordinates. Size exceeds artworkSide, so both axes
+  // have at least two samples. Endpoints map exactly to source pixels.
+  uint16_t column[size];
+  for (int x = 0; x < cols; ++x)
+    column[x] = uint16_t(x0 * 256 + x * (w - 1) * 256 / (cols - 1));
+  for (int y = 0; y < rows; ++y) {
+    const int sy = y0 * 256 + y * (h - 1) * 256 / (rows - 1), fy = sy & 255;
+    const auto top = alpha + (sy >> 8) * artworkSide;
+    const auto bottom = top + (y == rows - 1 ? 0 : artworkSide);
+    auto dst = pixels + ((side - rows) / 2 + y) * side + (side - cols) / 2;
+    for (int x = 0; x < cols; ++x) {
+      const int sx = column[x], fx = sx & 255;
+      const int left = sx >> 8, right = std::min(left + 1, x1);
+      const int a = top[left] * (256 - fx) + top[right] * fx;
+      const int b = bottom[left] * (256 - fx) + bottom[right] * fx;
+      const int c = (a * (256 - fy) + b * fy + 32768) >> 16;
+      dst[x] = edge::rgb(c, c, c);
+    }
+  }
+  return true;
+}
 } // namespace
 
-bool render(uint16_t *p, const View &v) {
+bool render(uint16_t *p, const View &v, const uint8_t *alpha) {
   if (!p) return false;
   memset(p, 0, frameBytes);
   if (v.status != Status::Guiding) {
@@ -285,7 +326,7 @@ bool render(uint16_t *p, const View &v) {
   const auto &d = v.distance;
   edge::paint(p, side, d.fraction);
   instruction(p, v.street);
-  maneuver(p, v.symbol);
+  if (!alpha || !artwork(p, alpha)) maneuver(p, v.symbol);
   if (d.valid()) {
     const Font &font = width(digits, d.number) <= 213 ? digits : large;
     const int numberWidth = width(font, d.number);

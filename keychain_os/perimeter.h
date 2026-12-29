@@ -12,7 +12,8 @@ constexpr uint16_t ice = rgb(101, 206, 255);
 constexpr uint16_t amber = rgb(220, 155, 69);
 constexpr uint16_t mutedRed = rgb(178, 77, 74);
 constexpr float transition = 0.75f;
-constexpr float extension = 1.0f, thickness = 11.0f;
+// Measure inward from the 466 px panel circle. No stroke lost to overscan.
+constexpr float thickness = 13.0f;
 
 inline uint16_t gradient(float turn) {
   if (turn <= transition) return ice;
@@ -23,7 +24,7 @@ inline uint16_t gradient(float turn) {
 // Clockwise from north. Only visit the narrow annulus. The fixed angular
 // palette is independent of the current endpoint, including during retreat.
 inline void paint(uint16_t *pixels, int side, float progress, uint16_t warning = 0) {
-  const float center = (side - 1) * .5f, outer = side * .5f + extension;
+  const float center = (side - 1) * .5f, outer = side * .5f;
   const float inner = outer - thickness;
   const float angle = 6.28318531f * progress;
   const float sx = sinf(angle), cy = cosf(angle);

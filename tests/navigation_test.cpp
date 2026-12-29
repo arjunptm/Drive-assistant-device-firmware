@@ -37,11 +37,33 @@ int main() {
   using namespace nav;
   assert(!render(nullptr, previous));
   assert(parseDistance("2 mi").fraction == 0 && parseDistance("1.9 mi").fraction == 0);
-  assert(parseDistance("1000 ft").fraction == 0);
+  auto ring = [](const char *d, double fraction) {
+    const auto parsed = parseDistance(d);
+    assert(parsed.valid() && fabs(parsed.fraction - fraction) < .0001);
+  };
+  ring("2000 ft", 0);
+  ring("0.4 mi", 0);
+  ring("0.3 mi", .1386667);
+  ring("0.2 mi", .3146667);
+  ring("0.1 mi", .4906667);
+  ring("500 ft", .50);
+  ring("400 ft", .60);
+  ring("300 ft", .70);
+  ring("250 ft", .75);
+  ring("200 ft", .80);
+  ring("100 ft", .90);
+  ring("50 ft", .95);
+  ring("0 ft", 1);
+  ring("609.6 m", 0);
+  ring("0,3048 km", 1. / 3);
+  ring("76.2 m", .75);
+  ring("30.48 m", .9);
+  assert(parseDistance("501 ft").fraction < parseDistance("500 ft").fraction);
+  assert(parseDistance("499 ft").fraction > parseDistance("500 ft").fraction);
   assert(parseDistance("500ft").fraction == .5f);
   assert(parseDistance("0 m").fraction == 1);
   assert(fabs(parseDistance("0,1524 km").fraction - .5f) < .001f);
-  assert(fabs(parseDistance("0.125 mi").fraction - .34f) < .001f);
+  ring("0.125 mi", 1340. / 3000);
   assert(fabs(parseDistance(" 152.4 M ").fraction - .5f) < .001f);
   for (auto d : {"", "-1 m", "near", "400", "1. m", "1.2.3 km", "5 mi now", "NaN km",
                  "1,000 ft", "1.250 m", "1000 miles", "1e3 ft", "1|", "1,2,3ft", "123456789 m"})
@@ -72,7 +94,8 @@ int main() {
     send("Nturn-right|" + std::to_string(feet) + " ft|" + road);
     show(("02-" + std::to_string(feet)).c_str());
     assert(!strcmp(previous.street, road.c_str()));
-    assert(fabs(previous.distance.fraction - std::max(0.f, 1.f - feet / 1000.f)) < .001);
+    const float expected = feet > 500 ? (2000 - feet) / 3000.f : 1.f - feet / 1000.f;
+    assert(fabs(previous.distance.fraction - expected) < .001);
   }
   send("Nslight-left|125 ft|Exit 28B for I-480 North toward Willow Springs West");
   show("03-exit");
@@ -91,6 +114,27 @@ int main() {
   show("06-merge");
   send("Nuturn|0 ft|Brook Loop");
   show("07-uturn");
+  // No inferred right-hand return for an unsided maneuver.
+  assert(pixels[275 * side + 273] == 0);
+  static uint8_t alpha[artworkSide * artworkSide];
+  assert(render(reference, previous, alpha));
+  assert(!memcmp(reference, pixels, sizeof pixels));
+  for (int i = 0; i < artworkSide * artworkSide; ++i)
+    alpha[i] = i % artworkSide < 60 ? 127 : 255;
+  assert(render(reference, previous, alpha));
+  assert(reference[150 * side + 150] == edge::rgb(127, 127, 127));
+  assert(reference[315 * side + 315] == 0xffff);
+  for (int i = 0; i < side * side; ++i) {
+    int x = i % side, y = i / side;
+    if (x < 150 || y < 150 || x >= 316 || y >= 316)
+      assert(reference[i] == pixels[i]);
+  }
+  memset(alpha, 0, sizeof alpha);
+  for (int y = 10; y < 110; ++y) memset(alpha + y * artworkSide + 25, 255, 50);
+  assert(render(reference, previous, alpha));
+  assert(reference[150 * side + 191] == 0xffff);
+  assert(reference[315 * side + 273] == 0xffff);
+  assert(!reference[200 * side + 190] && !reference[200 * side + 274]);
   send("Nroundabout|50 m|Sunset Square");
   show("08-roundabout");
   send("Nstraight|bad|Copper Valley Road");
@@ -109,6 +153,8 @@ int main() {
   data.clearPrivate();
   show("13-offline", false, true);
   assert(previous.status == Status::Offline && !*previous.street && !previous.distance.valid());
+  assert(render(reference, previous, alpha));
+  assert(!memcmp(reference, pixels, sizeof pixels));
   show("14-reconnect", true, true);
   assert(previous.status == Status::Reconnected && !*previous.street);
   send("Nslight-right|30 m|Sequoia Heights");
@@ -121,13 +167,19 @@ int main() {
   assert(strlen(previous.street) == 192 - strlen("sharp-left|25 m|"));
   send("Nstraight|0.1 mi|Northbound Expressway");
   show("17-straight");
+  memset(reference, 0, sizeof reference);
+  memset(pixels, 0, sizeof pixels);
   edge::paint(reference, side, .875f);
   edge::paint(pixels, side, 1);
   int lit = 0, total = 0;
   for (int i = 0; i < side * side; ++i) {
     int x = i % side, y = i / side;
-    if (std::hypot(x - 232.5, y - 232.5) < 223 ||
-        std::hypot(x - 232.5, y - 232.5) > 234) continue;
+    double radius = std::hypot(x - 232.5, y - 232.5);
+    if (radius < 220 || radius > 233) {
+      assert(!pixels[i] && !reference[i]);
+      continue;
+    }
+    assert(pixels[i] && reference[i]);
     ++total;
     if (reference[i] != edge::track) {
       assert(reference[i] == pixels[i]);
@@ -136,5 +188,6 @@ int main() {
   }
   assert(fabs(double(lit) / total - .875) < .001);
   assert(pixels[233] == edge::ice && pixels[232] != edge::ice);
+  assert(edge::gradient(.75f) == edge::ice && edge::gradient(.8f) != edge::ice);
   printf("Navigation PASS (%d synthetic RGB565 frames)\n", frames);
 }
