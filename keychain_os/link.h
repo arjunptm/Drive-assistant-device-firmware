@@ -13,9 +13,12 @@ struct LinkView : LiveData {
   LinkTrace trace;
   bool enrolled, enrolling, connected;
   uint32_t generation;
+  uint32_t artId = 0, navRevision = 0, linkEpoch = 0;
 };
 bool startLink();
 LinkView snapshot();
+// Borrowed by the UI until the frame has been composed.
+uint8_t *copyArtwork(const LinkView &view);
 void setClock(uint32_t seconds);
 void openEnrollment();
 void forgetPhone();
