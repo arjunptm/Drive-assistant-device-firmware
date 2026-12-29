@@ -5,6 +5,13 @@
 #include <ctype.h>
 #include <algorithm>
 
+#include "type.h"
+
+namespace face {
+#include "nav_font.h"
+const Font &labelFont = medium, &detailFont = small;
+} // namespace face
+
 namespace nav {
 Distance parseDistance(const char *s) {
   Distance result;
@@ -84,40 +91,7 @@ View present(bool connected, const char *payload, bool awaitingFresh, int minute
 
 namespace {
 constexpr uint16_t white = 0xffff, gray = edge::rgb(188, 199, 207);
-struct Glyph { uint16_t offset; int8_t x, y; uint8_t w, h, advance; };
-struct Font {
-  const Glyph *glyphs;
-  const uint8_t *mask;
-  int first, last;
-  const Glyph &get(int c) const { return glyphs[c >= first && c <= last ? c - first : 0]; }
-};
-#include "nav_font.h"
-
-int width(const Font &font, const char *s, int length = 193) {
-  int w = 0;
-  while (length-- > 0 && *s) w += font.get(*s++).advance;
-  return w;
-}
-void text(uint16_t *p, const Font &font, const char *s, int x, int baseline, uint16_t color) {
-  for (; *s; ++s) {
-    const auto &g = font.get(*s);
-    const auto *mask = font.mask + g.offset;
-    int k = 0;
-    for (int j = 0; j < g.h; ++j) {
-      for (int i = 0; i < g.w; ++i, ++k) {
-        const int a = (k & 1) ? mask[k / 2] & 15 : mask[k / 2] >> 4;
-        const int px = x + g.x + i, py = baseline + g.y + j;
-        if (!a || unsigned(px) >= side || unsigned(py) >= side) continue;
-        p[py * side + px] = uint16_t((((color >> 11) * a / 15) << 11) |
-            ((((color >> 5) & 63) * a / 15) << 5) | ((color & 31) * a / 15));
-      }
-    }
-    x += g.advance;
-  }
-}
-void center(uint16_t *p, const Font &font, const char *s, int y, uint16_t color = white) {
-  text(p, font, s, (side - width(font, s)) / 2, y, color);
-}
+using namespace face;
 
 struct Layout {
   const Font *font;
