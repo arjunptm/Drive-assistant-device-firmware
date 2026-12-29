@@ -83,7 +83,9 @@ void loop() {
 #include <Preferences.h>
 #include <esp_heap_caps.h>
 
-enum Page { Home, Navigation, Music, Settings };
+#include "shell.h"
+static shell::Motion motion;
+static int battery = -1;
 static Page page = Home;
 static bool confirmingForget;
 static bool editingClock;
@@ -108,38 +110,53 @@ struct Button {
 };
 static Button yellow{2}, blue{1};
 
+// Preserve the classic app layouts while sharing the single RGB565 surface.
+struct PageCanvas : Arduino_GFX {
+  PageCanvas() : Arduino_GFX(nav::side, nav::side) {}
+  bool begin(int32_t) override { return true; }
+  void writePixelPreclipped(int16_t x, int16_t y, uint16_t color) override {
+    pixels[y * nav::side + x] = color;
+  }
+};
+static PageCanvas canvas;
+static void fault(const char *message) {
+  screen.fillScreen(0);
+  screen.setTextColor(0xffff);
+  screen.setTextSize(2);
+  screen.setCursor(82,190);
+  screen.print(message);
+}
+
 static void label(int y, const char *text, uint8_t size = 2) {
-  screen.setTextSize(size);
-  screen.setCursor(82, y);
-  screen.print(text);
+  canvas.setTextSize(size);
+  canvas.setCursor(82, y);
+  canvas.print(text);
 }
 static void musicFields(const char *value) {
   String text(value);
-  screen.setTextWrap(false);
+  canvas.setTextWrap(false);
   for (int i = 0; i < 3; i++) {
     int cut = text.indexOf('|');
     String field = cut < 0 ? text : text.substring(0, cut);
     if (field.length() > 31) field = field.substring(0, 28) + "...";
     // 380 px fits inside the circle even at the top row. Classic cells are 6x8.
     for (int size = 3; size >= 2; --size) {
-      screen.setTextSize(size);
+      canvas.setTextSize(size);
       int16_t x, y;
       uint16_t width, height;
-      screen.getTextBounds(field.c_str(), 0, 0, &x, &y, &width, &height);
+      canvas.getTextBounds(field.c_str(), 0, 0, &x, &y, &width, &height);
       if (width > 380) continue;
-      screen.setCursor(233 - width / 2 - x, 176 + i * 40 - height / 2 - y);
-      screen.print(field);
+      canvas.setCursor(233 - width / 2 - x, 176 + i * 40 - height / 2 - y);
+      canvas.print(field);
       break;
     }
     if (cut < 0) break;
     text = text.substring(cut + 1);
   }
-  screen.setTextWrap(true);
+  canvas.setTextWrap(true);
 }
-static void drawPage(const LinkView &v, uint32_t now) {
-  screen.fillScreen(0);
-  screen.drawCircle(233, 233, 210, 0x2468);
-  screen.setTextColor(0xffff);
+static void drawPage(const LinkView &v) {
+  canvas.setTextColor(0xffff);
   if (editingClock) {
     char time[8];
     snprintf(time, sizeof(time), "%02u:%02u", editHours, editMinutes);
@@ -149,16 +166,7 @@ static void drawPage(const LinkView &v, uint32_t now) {
   }
   const char *titles[] = {"Clock", "Directions", "Music", "Settings"};
   label(page == Settings ? 79 : 105, titles[page], 3);
-  if (page == Home) {
-    char clock[12] = "--:--";
-    if (v.hasTime) {
-      uint32_t seconds = (v.seconds + (now - v.clockAt) / 1000) % 86400;
-      snprintf(clock, sizeof(clock), "%02u:%02u", (unsigned)(seconds / 3600), (unsigned)(seconds / 60 % 60));
-    }
-    label(190, clock, 5);
-    label(260, v.connected ? "Phone connected" : "Phone offline");
-    label(290, "B: set clock");
-  } else if (page == Music) {
+  if (page == Music) {
     if (*v.media) musicFields(v.media); else label(195, "No active music");
     label(288, "<    Play/Pause    >");
   } else if (confirmingForget) {
@@ -170,10 +178,10 @@ static void drawPage(const LinkView &v, uint32_t now) {
     label(181, brightness.failed ? "Brightness (unsaved)" : "Brightness");
     char level[5];
     snprintf(level, sizeof(level), "%u", brightness.value());
-    screen.setTextSize(4);
-    screen.setCursor(100, 210); screen.print("-");
-    screen.setCursor(233 - 12 * strlen(level), 210); screen.print(level);
-    screen.setCursor(342, 210); screen.print("+");
+    canvas.setTextSize(4);
+    canvas.setCursor(100, 210); canvas.print("-");
+    canvas.setCursor(233 - 12 * strlen(level), 210); canvas.print(level);
+    canvas.setCursor(342, 210); canvas.print("+");
     if (v.trace.disconnect >= 0 || v.connected) {
       char line[48];
       snprintf(line, sizeof(line), "ENC:%d K:%d", v.trace.encryption, v.trace.keyBytes);
@@ -206,27 +214,20 @@ static void refresh(const LinkView &v, uint32_t now, bool force) {
   static uint32_t previousArt, previousEpoch;
   static char media[sizeof(v.media)]{};
   static int minute = -1;
-  static bool connected;
+  static shell::Ring previousRing;
+  static int lastPosition=-1, lastPressed=-1, lastBattery=-1;
   static LinkTrace trace;
   static bool enrolled, enrolling, linked;
   const int current = minuteOfDay(v, now);
-  if (!v.connected && previous.status == nav::Status::Guiding) awaitingFresh = true;
+  static bool guiding;
+  if (!v.connected && guiding) awaitingFresh = true;
   if (*v.navigation || !v.enrolled) awaitingFresh = false;
-  if (page != Navigation) previous = {};
-  if (page != Music) memset(media, 0, sizeof(media));
+  const auto next = nav::present(v.connected, v.navigation, awaitingFresh, current);
+  guiding = next.status == nav::Status::Guiding;
+  if (page != Navigation && previous.status != nav::Status::Offline) previous = {};
+  if (page != Music && *media) memset(media, 0, sizeof(media));
 
   if (page == Navigation) {
-    if (!pixels) {
-      if (force) {
-        screen.fillScreen(0);
-        screen.setTextColor(0xffff);
-        label(190, "Display memory low");
-        label(235, "Navigation unavailable");
-        label(290, "A: next page");
-      }
-      return;
-    }
-    const auto next = nav::present(v.connected, v.navigation, awaitingFresh, current);
     if (!force && next == previous && v.artId == previousArt && v.linkEpoch == previousEpoch) return;
     previous = {};
     uint8_t *alpha = copyArtwork(v);
@@ -250,13 +251,22 @@ static void refresh(const LinkView &v, uint32_t now, bool force) {
     }
     return;
   }
-  if (page == Music) {
+  const auto ring = shell::mirror(next);
+  force |= !(ring == previousRing);
+  const bool inShell = !editingClock && (page == Home || page == Drawer);
+  if (inShell) {
+    const bool visible = motion.position < shell::travel;
+    if (!force && motion.position == lastPosition && motion.pressed == lastPressed &&
+        (!visible || (minute == current && battery == lastBattery))) return;
+    lastPosition = motion.position;
+    lastPressed = motion.pressed;
+    minute = current;
+    lastBattery = battery;
+  } else if (page == Music) {
     if (!force && !strcmp(media, v.media)) return;
     memcpy(media, v.media, sizeof(media));
-  } else if (page == Home) {
-    if (!force && (editingClock || (minute == current && connected == v.connected))) return;
-    minute = current;
-    connected = v.connected;
+  } else if (editingClock) {
+    if (!force) return;
   } else {
     const auto &t = v.trace;
     if (!force && (confirmingForget ||
@@ -269,7 +279,22 @@ static void refresh(const LinkView &v, uint32_t now, bool force) {
     enrolling = v.enrolling;
     linked = v.connected;
   }
-  drawPage(v, now);
+  if (inShell) {
+    shell::render(pixels, {current,battery}, motion, ring);
+  } else {
+    memset(pixels, 0, nav::frameBytes);
+    drawPage(v);
+    ring.paint(pixels);
+  }
+  // Never publish a stale mirrored distance or a superseded track.
+  const auto latest = snapshot();
+  const auto newest = nav::present(latest.connected, latest.navigation, awaitingFresh, current);
+  if (ring == shell::mirror(newest) &&
+      (page != Music || (latest.linkEpoch == v.linkEpoch && !strcmp(latest.media,v.media)))) {
+    screen.draw16bitRGBBitmap(0,0,pixels,nav::side,nav::side);
+    previousRing = ring;
+  } else forceRefresh = true;
+  memset(pixels, 0, nav::frameBytes);
 }
 
 void setup() {
@@ -283,24 +308,39 @@ void setup() {
   }
   screen.setBrightness(brightness.value());
   pixels = static_cast<uint16_t *>(heap_caps_malloc(nav::frameBytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+  if (!pixels) { fault("Display memory low"); panelReady = false; return; }
+  battery = shell::estimate(batteryMillivolts());
   // Show the local home view before starting the independent phone link.
   LinkView initial{};
   refresh(initial, millis(), true);
-  if (!startLink()) { label(190, "BLE unavailable"); panelReady = false; return; }
+  if (!startLink()) { fault("BLE unavailable"); panelReady = false; return; }
 
   Serial.printf("Ready, free heap %u\n", ESP.getFreeHeap());
 }
 
 void loop() {
-  delay(20);
+  delay(motion.moving() ? 5 : 16); // scheduler yield, no animation wait
   if (!panelReady) return;
   uint32_t now = millis();
   int a = yellow.release(now), b = blue.release(now), x, y;
-  bool tap = touchDown(x, y);
+  static int touchX, touchY;
+  const int contact = touchSample(x,y);
+  if (contact > 0) { touchX=x; touchY=y; }
+  static uint32_t sampledAt;
+  if (page==Home && !contact && !motion.moving() && now-sampledAt>=20000) {
+    sampledAt=now;
+    battery=shell::estimate(batteryMillivolts());
+  }
   LinkView v = snapshot();
   now = millis();
   bool changed = forceRefresh;
   forceRefresh = false;
+  const bool inShell = page == Home || page == Drawer;
+  const Page before = page;
+  if (a || b || editingClock || confirmingForget) motion.reset(page,contact!=0);
+  const int picked = motion.sample(now,contact,touchX,touchY,inShell);
+  const bool tap = motion.tap && !inShell && !a && !b;
+  x=touchX; y=touchY;
   if (editingClock) {
     changed |= a || b;
     if (a) editHours = (editHours + 1) % 24;
@@ -309,9 +349,12 @@ void loop() {
   } else if (confirmingForget) {
     if (b) forgetPhone();
     if (a || b) { confirmingForget = false; changed = true; }
-  } else if (a || (tap && y > 315)) {
-    changed = true;
-    page = static_cast<Page>((page + 1) % 4);
+  } else if (a) {
+    page = page == Drawer ? Navigation : static_cast<Page>((page + 1) % 4);
+  } else if (tap && y > 315) {
+    page = Drawer;
+  } else if (picked >= 0 && shell::apps[picked].page != Home) {
+    page = shell::apps[picked].page;
   } else if (page == Home && b) {
     changed = true;
     uint32_t t = v.hasTime ? (v.seconds + (now - v.clockAt) / 1000) % 86400 : 0;
@@ -324,6 +367,12 @@ void loop() {
     changed = true;
   } else if (page == Music && (b || (tap && y > 245 && y < 315))) {
     sendControl(b || (x >= 165 && x <= 300) ? 'P' : x < 165 ? 'V' : 'N');
+  }
+  if (page != before) {
+    motion.reset(page,contact!=0);
+    changed=true;
+  } else if (inShell && !motion.moving()) {
+    page = motion.position >= shell::travel ? Drawer : Home;
   }
   if (brightness.due(now)) {
     saveBrightness();

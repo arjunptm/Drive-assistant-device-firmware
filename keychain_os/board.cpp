@@ -53,14 +53,26 @@ bool beginBoard() {
   return true;
 }
 
-bool touchDown(int &x, int &y) {
-  static bool touching = false;
+int batteryMillivolts() {
+  uint8_t raw[2];
+  return readRegs(0x6e, 0x22, raw, 2) ? raw[0] | (int(raw[1]) << 8) : -1;
+}
+
+int touchSample(int &x, int &y) {
   uint8_t data[5];
-  if (!readRegs(0x15, 0x02, data, sizeof(data))) return false;
-  bool down = (data[0] & 0x0f) == 1;
-  const bool edge = down && !touching;
-  touching = down;
+  if (!readRegs(0x15, 0x02, data, sizeof(data))) return -1;
+  const int contacts = data[0] & 15;
+  if (contacts != 1) return contacts == 0 ? 0 : -1;
   x = ((data[1] & 15) << 8) | data[2];
   y = ((data[3] & 15) << 8) | data[4];
-  return edge && x < 466 && y < 466;
+  return x < 466 && y < 466 ? 1 : -1;
+}
+
+bool touchDown(int &x, int &y) {
+  static bool touching = false;
+  int state = touchSample(x,y);
+  if (state < 0) return false;
+  const bool edge = state && !touching;
+  touching = state;
+  return edge;
 }
