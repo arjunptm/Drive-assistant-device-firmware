@@ -6,9 +6,10 @@
 namespace nav {
 constexpr int side = 466;
 constexpr size_t frameBytes = side * side * sizeof(uint16_t);
-constexpr float proximityFeet = 1000.0f;
-// No original distance or maneuver ID on this wire. The 2 mi mode crossover
-// applies only when a future sender can establish both.
+// Two linear ranges meet at 50%. No interpolation between notifications.
+constexpr float onsetFeet = 2000.0f, halfwayFeet = 500.0f;
+static_assert(onsetFeet > halfwayFeet && halfwayFeet > 0);
+constexpr int artworkSide = 135;
 struct Distance {
   char number[10]{}, unit[3]{};
   float fraction = 0;
@@ -33,5 +34,6 @@ struct View {
 };
 // Receives the bounded ASCII payload after LiveData validation.
 View present(bool connected, const char *payload, bool awaitingFresh, int minute);
-bool render(uint16_t *pixels, const View &view);
+// Optional complete white opacity plane for this exact view, artworkSide squared.
+bool render(uint16_t *pixels, const View &view, const uint8_t *alpha = nullptr);
 } // namespace nav
