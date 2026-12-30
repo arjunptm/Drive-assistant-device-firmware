@@ -256,6 +256,9 @@ static void adjust(uint32_t now) {
 static void settingsTap(const LinkView &v,uint32_t now) {
   using shell::Dialog;
   auto &s=panelState;
+  const auto tapped=[](shell::Target area) {
+    return area.contains(motion.startX,motion.startY) && area.contains(motion.x,motion.y);
+  };
   if (s.dialog==Dialog::Clock) {
     if (target(157,353,144,72)) s.dialog=Dialog::None;
     if (target(309,353,144,72)) {
@@ -274,14 +277,14 @@ static void settingsTap(const LinkView &v,uint32_t now) {
     if (v.enrolling) {
       if (target(233,340,194,76)) cancelEnrollment();
     } else if (target(233,302,208,70)) s.dialog=Dialog::None;
-    else if (target(233,374,188,70) && confirmationReady) {
+    else if (tapped(shell::phoneConfirm) && confirmationReady) {
       if (s.dialog==Dialog::Confirm && v.enrolled) {
         forgetPhone();
         s.dialog=Dialog::None;
       } else if (s.dialog==Dialog::Pair && !v.enrolled) openEnrollment();
     }
   } else if (motion.category==0) adjust(now);
-  else if (motion.category==1 && target(233,308,260,82)) {
+  else if (motion.category==1 && tapped(shell::phoneEntry)) {
     s.dialog=v.enrolled ? Dialog::Confirm : Dialog::Pair;
     dialogAt=now;
     confirmationReady=false;

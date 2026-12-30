@@ -263,8 +263,8 @@ struct Layout {
     text(x,y+10,s,ink);
   }
   void light(const Panel &v) const {
-    char number[6];
-    snprintf(number,sizeof number,"%d",appearance::levels[v.level]);
+    char number[]="Level 1";
+    number[6]+=v.level;
     pill(116,182,78,"-");
     text(233,193,number);
     pill(350,182,78,"+");
@@ -295,7 +295,7 @@ struct Layout {
     case 1:
       text(233,176,v.linked ? "Connected" : v.enrolling ? "Pairing" : "Offline");
       text(233,229,v.enrolled ? "Phone enrolled" : "No phone enrolled",quiet,true);
-      pill(233,308,246,v.enrolled ? "Forget phone" : "Pair phone");
+      pill(233,phoneEntry.y,246,v.enrolled ? "Forget phone" : "Pair phone");
       break;
     case 2: {
       char value[8]="--:--";
@@ -359,7 +359,7 @@ struct Layout {
     text(233,192,forget ? "Removes the bond" : "Allow enrollment");
     text(233,237,forget ? "Pair again to reconnect" : "for 60 seconds",quiet,true);
     pill(233,302,190,"Cancel",quiet);
-    pill(233,374,178,forget ? "Forget" : "Start",forget ? danger : edge::ice);
+    pill(233,phoneConfirm.y,178,forget ? "Forget" : "Start",forget ? danger : edge::ice);
   }
 };
 

@@ -119,6 +119,14 @@ static void visuals() {
   assert(!memcmp(pixels,reference,sizeof pixels));
 }
 int main() {
+  // Repeating an entry tap must never start enrollment or confirm Forget.
+  int entries=0;
+  for (int y=0;y<nav::side;y++) for (int x=0;x<nav::side;x++) {
+    if (!phoneEntry.contains(x,y)) continue;
+    ++entries;
+    assert(!phoneConfirm.contains(x,y));
+  }
+  assert(entries==259*81 && phoneConfirm.contains(233,374));
   arbitration();
   drawer();
   overflow();

@@ -54,6 +54,14 @@ struct Motion {
 };
 
 enum class Dialog { None, Clock, Confirm, Pair, Guide };
+struct Target {
+  int y, width, height;
+  bool contains(int x,int row) const {
+    return x>233-width/2 && x<233+width/2 && row>y-height/2 && row<y+height/2;
+  }
+};
+constexpr Target phoneEntry{290,260,82}, phoneConfirm{374,188,70};
+
 struct Panel {
   Dialog dialog=Dialog::None;
   int hour=0, minute=0, level=0, feedback=0;
