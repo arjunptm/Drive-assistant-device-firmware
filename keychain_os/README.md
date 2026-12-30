@@ -1,10 +1,16 @@
 # Keychain OS StopWatch candidate
 
-This Arduino target uses the StopWatch ESP32-S3, CO5300 display and two buttons. It has Home, Navigation, Music and Settings pages. A advances through pages. Swipe up on Home to open the launcher. A lower tap in an app returns to the launcher. On Home, B opens the local clock editor. Tap A for hours and B for minutes, then hold B to save. The phone also sends its local time when the secure link connects. Time is volatile.
+## Stage D2 standalone
 
-The board layer uses the pinned Arduino GFX CO5300 driver and the expander and pin assignments from the existing Espressif StopWatch BSP. It reads the CST816-family touch register layout provisionally. Check both C152 hardware revisions against the manufacturer recovery release and validate each delivered unit's touch hardware. Buttons cover page navigation, clock entry, pairing, forgetting and play/pause. Touch adds previous/next on the music page. Directions use textual maneuver, distance and street fields. The device's dedicated power switch remains under factory hardware control.
+Offline successor to installed D1. See [interaction decisions](https://github.com/arjunptm/smart-keychain/issues/52) and [physical semantics](https://github.com/arjunptm/smart-keychain/issues/41). No deployment approval.
 
-The secure standalone validation candidate reuses the early M7 shell's tested 100 kHz I²C, bounded expander readiness and button pull-up setup, and draws home before starting the BLE stack. The standalone BLE variant still requires physical validation. The historical shell remains available with its separate build flag and shared layout. Use the standalone candidate and matching secure companion for initial M5; the owner-approved native gesture mapping is a subsequent implementation stage.
+* On Home, Navigation, Music and ordinary Settings pages, swipe up from the bottom for applications or down from the top for Quick Settings. Swipe back to restore the live app. A low tap swaps Navigation and Music. The latter keeps its separate previous, play/pause and next targets.
+* Settings snaps left/right through Display, Bluetooth, Date & Time, Controls and About. Use Set time and the two pairs of plus/minus controls, then Save or Cancel. Time is volatile and the phone synchronizes on secure connection. Bluetooth exposes Pair phone when unenrolled and Forget phone otherwise. A separate confirmation is required. Editors and confirmations consume system gestures. Use Back or Cancel first.
+* Hold A for the launcher. A single/double are unassigned. B single/double/hold sends next/previous/play-pause through the existing link. Short A+B swaps Navigation and Music or returns to the last favorite. Hold both for Quick Settings. Release after two seconds to execute. Holding both for five seconds reserves the gesture without executing any action. One ice dot at two seconds and two amber dots at five give visual feedback. Red remains factory controlled.
+* Quick Settings shows approximate battery, link state and manual brightness. Tap one of six segments or use minus and plus. The shortcut opens Display. Dismiss upward or leave idle for five seconds.
+* Build tests/buttons_test.cpp as a standalone C++17 executable. Link tests/shell_test.cpp with shell.cpp and navigation.cpp, keeping assertions enabled. Run native_frames, navigation_test and artwork_test as below. The shell test now exercises horizontal overflow. Production registers only the four D1 destinations.
+
+The board layer uses the existing pinned Arduino GFX CO5300 driver, bounded expander startup sequence and provisional touch register layout. Keep the historical M7 shell separate. The following D1 section documents the superseded inputs at firmware #7.
 
 ## Stage D1 shell
 
@@ -29,13 +35,13 @@ To exercise the portable frame parser with a host C++17 compiler, build tests/na
 
 ## Enrollment and link
 
-In a controlled location, press B in Settings for a 60-second window and choose KeychainOS on Android. The watch uses bonded LE Secure Connections Just Works. This provides encryption without active MITM protection during initial pairing. Keep other potential pairing initiators away. The watch rejects legacy pairing, repeat pairing and connections outside enrollment from any identity except its remembered phone.
+In a controlled location, select Settings → Bluetooth → Pair phone → Start for a 60-second window and choose KeychainOS on Android. The watch uses bonded LE Secure Connections Just Works. This provides encryption without active MITM protection during initial pairing. Keep other potential pairing initiators away. The watch rejects legacy pairing, repeat pairing and connections outside enrollment from any identity except its remembered phone.
 
 The watch hosts service 87d6c1cb with encrypted acknowledged writes on 87d6c1cd and playback notifications on 87d6c1cf. All three UUIDs end in -2194-4b28-9199-6c9d73298a20. Use ATT MTU of at least 196. A frame fits in one write of up to 193 bytes. The first accepted write is T followed by three big-endian bytes for seconds since midnight. On an encrypted bonded link with a 16-byte key, this saves the phone identity during enrollment or verifies it on reconnect. Android remembers the watch after the write succeeds.
 
 N carries maneuver|distance|street and M carries state|title|artist. Nend|| and Mnone|| clear their respective fields. Disconnect clears both. Single-byte P, N and V notifications are restricted to the connected, subscribed owner. Subscription alone grants no access.
 
-If initial setup is interrupted, check both ends for partial enrollment before trying again. The watch discards provisional bonds on disconnect. Older incompatible owner records block new enrollment. To reset deliberately, hold B in Settings and confirm Forget, forget the watch in the companion and remove the corresponding Android Bluetooth bond. See the central controlled M5 test card before any device work.
+If initial setup is interrupted, check both ends for partial enrollment before trying again. The watch discards provisional bonds on disconnect. Older incompatible owner records block new enrollment. To reset deliberately, select Settings → Bluetooth → Forget phone and confirm Forget, forget the watch in the companion and remove the corresponding Android Bluetooth bond. See the central controlled M5 test card before any device work.
 
 ## Secure Connections build and validation
 
@@ -43,11 +49,11 @@ Keep both flags in build_opt.h. The ESP32 core passes this option file to the Ni
 
 Leave sm_sc_only off in this pinned library. In NimBLE-Arduino 2.3.7 that runtime switch also requires MITM authentication for secured ATT access, which prevents encrypted Just Works writes. Keep WRITE_ENC, the 16-byte key checks, persistent bonding, the physical window and owner validation. Recheck both the pairing and ATT paths on library upgrades.
 
-After connection or disconnect, Settings displays only fixed stages from the current or last attempt. ENC is the encryption event status, K the observed key length, Sub a subscription observed and Clock a valid first clock write received. Stop names the first local application termination branch. A dash means none recorded. DC is the NimBLE disconnect reason. Minus one means unobserved. These values reset on a new connection or enrollment window. Record them before retrying. No payloads, peer identifiers or key material are shown.
+D2 keeps link diagnostics internal. The former Settings page displayed only fixed stages from the current or last attempt. ENC is the encryption event status, K the observed key length, Sub a subscription observed and Clock a valid first clock write received. Stop names the first local application termination branch. A dash means none recorded. DC is the NimBLE disconnect reason. Minus one means unobserved. These values reset on a new connection or enrollment window. Record them before retrying. No payloads, peer identifiers or key material are shown.
 
 ## Navigation review candidate
 
-For Smart Keychain #44, the standalone target renders from the accepted GATT snapshot. A still cycles pages. Settings has brightness minus and plus at the middle left and right. The six provisional driver values are 24, 64 (fallback), 112, 160, 208 and 255. GFX 1.5.5 writes the byte directly to CO5300 command 0x51. Changes apply immediately and save after 1.5 seconds without another step in keychain-ui/light. A failed write leaves a RAM setting and an unsaved indication. Enrollment remains in keychain-peer.
+For Smart Keychain #44, the standalone target renders from the accepted GATT snapshot. D2 moves brightness into Display and Quick Settings. The six provisional driver values are 24, 64 (fallback), 112, 160, 208 and 255. GFX 1.5.5 writes the byte directly to CO5300 command 0x51. Changes apply immediately and save after 1.5 seconds without another step in keychain-ui/light. A failed write leaves a RAM setting and an unsaved indication. Enrollment remains in keychain-peer.
 
 Navigation uses one explicitly allocated 434,312-byte PSRAM surface. Drawing occurs outside the link lock, followed by a fresh snapshot check, synchronous mutable RGB565 transfer and scratch clear. This uses the same transfer path as Arduino_Canvas with explicit placement. At 40 MHz quad the payload alone takes at least 21.7 ms. Partial regions would complicate the perimeter and retreat. Measure actual latency, tearing, input response and heap on hardware. D1 extends this surface to the other pages.
 
