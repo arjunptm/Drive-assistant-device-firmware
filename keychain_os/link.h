@@ -21,5 +21,6 @@ LinkView snapshot();
 uint8_t *copyArtwork(const LinkView &view);
 void setClock(uint32_t seconds);
 void openEnrollment();
+void cancelEnrollment();
 void forgetPhone();
 void sendControl(char command);

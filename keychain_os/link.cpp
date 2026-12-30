@@ -34,7 +34,7 @@ LinkView state{}, published{};
 portMUX_TYPE viewLock = portMUX_INITIALIZER_UNLOCKED;
 ble_npl_event work;
 ble_npl_callout expiry, idle;
-enum Action { Open, Forget, Control, SetClock };
+enum Action { Open, CancelWindow, Forget, Control, SetClock };
 struct Request { Action action; uint32_t generation; char command; };
 QueueHandle_t requests;
 artwork::Receiver *images;
@@ -242,6 +242,8 @@ void process(ble_npl_event *) {
       state.clockAt = millis();
       state.hasTime = true;
       publish();
+    } else if (r.action == CancelWindow) {
+      expire(nullptr);
     } else if (r.action == Forget) {
       // Revoke the application owner before allowing any further data or pairing.
       bool removed = !prefs.isKey("owner") || prefs.remove("owner");
@@ -323,6 +325,7 @@ LinkView snapshot() {
 }
 void setClock(uint32_t seconds) { post(SetClock, seconds); }
 void openEnrollment() { post(Open); }
+void cancelEnrollment() { post(CancelWindow); }
 void forgetPhone() { post(Forget); }
 void sendControl(char command) { post(Control, snapshot().generation, command); }
 #endif
