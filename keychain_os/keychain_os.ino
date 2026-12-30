@@ -87,28 +87,16 @@ void loop() {
 static shell::Motion motion;
 static int battery = -1;
 static Page page = Home;
-static bool confirmingForget;
-static bool editingClock;
-static unsigned editHours, editMinutes;
+#include "buttons.h"
+static keys::Recognizer buttons;
+static shell::Panel panelState;
+static Page favorite=Navigation;
+static uint32_t lastActivity, dialogAt;
+static bool pairingStarted, confirmationReady;
 static uint16_t *pixels;
 static appearance::Brightness brightness;
 static bool awaitingFresh, forceRefresh;
 static bool panelReady;
-
-struct Button {
-  uint8_t pin;
-  bool last = false, stable = false;
-  uint32_t changed = 0, pressed = 0;
-  int release(uint32_t now) {
-    bool down = digitalRead(pin) == LOW;
-    if (down != last) { last = down; changed = now; }
-    if (now - changed < 30 || stable == last) return 0;
-    stable = last;
-    if (stable) { pressed = now; return 0; }
-    return now - pressed >= 1000 ? 2 : 1;
-  }
-};
-static Button yellow{2}, blue{1};
 
 // Preserve the classic app layouts while sharing the single RGB565 surface.
 struct PageCanvas : Arduino_GFX {
@@ -155,44 +143,11 @@ static void musicFields(const char *value) {
   }
   canvas.setTextWrap(true);
 }
-static void drawPage(const LinkView &v) {
+static void drawMusic(const LinkView &v) {
   canvas.setTextColor(0xffff);
-  if (editingClock) {
-    char time[8];
-    snprintf(time, sizeof(time), "%02u:%02u", editHours, editMinutes);
-    label(145, "Set local time"); label(192, time, 4);
-    label(258, "A: hour  B: minute"); label(290, "Hold B: save");
-    return;
-  }
-  const char *titles[] = {"Clock", "Directions", "Music", "Settings"};
-  label(page == Settings ? 79 : 105, titles[page], 3);
-  if (page == Music) {
-    if (*v.media) musicFields(v.media); else label(195, "No active music");
-    label(288, "<    Play/Pause    >");
-  } else if (confirmingForget) {
-    label(182, "Forget this phone?");
-    label(230, "A: cancel   B: forget");
-  } else {
-    label(120, v.enrolling ? "Pairing window open" : v.enrolled ? "Phone enrolled" : "No enrolled phone");
-    label(148, v.enrolled ? "Hold B: forget" : "B: pair for 60s");
-    label(181, brightness.failed ? "Brightness (unsaved)" : "Brightness");
-    char level[5];
-    snprintf(level, sizeof(level), "%u", brightness.value());
-    canvas.setTextSize(4);
-    canvas.setCursor(100, 210); canvas.print("-");
-    canvas.setCursor(233 - 12 * strlen(level), 210); canvas.print(level);
-    canvas.setCursor(342, 210); canvas.print("+");
-    if (v.trace.disconnect >= 0 || v.connected) {
-      char line[48];
-      snprintf(line, sizeof(line), "ENC:%d K:%d", v.trace.encryption, v.trace.keyBytes);
-      label(256, line);
-      snprintf(line, sizeof(line), "Sub:%d Clock:%d", v.trace.subscription, v.trace.clockWrite);
-      label(279, line);
-      snprintf(line, sizeof(line), "Stop:%s DC:%d", v.trace.stop, v.trace.disconnect);
-      label(302, line);
-    }
-  }
-  label(337, "A: next page");
+  label(105,"Music",3);
+  if (*v.media) musicFields(v.media); else label(195,"No active music");
+  label(288,"<    Play/Pause    >");
 }
 
 static int minuteOfDay(const LinkView &v, uint32_t now) {
@@ -208,93 +163,134 @@ static void saveBrightness() {
   prefs.end();
 }
 
-static void refresh(const LinkView &v, uint32_t now, bool force) {
-  // Cache only what is visible. Never keep the other page's private payload.
+static void refresh(const LinkView &v,uint32_t now,bool force) {
   static nav::View previous;
-  static uint32_t previousArt, previousEpoch;
   static char media[sizeof(v.media)]{};
-  static int minute = -1;
   static shell::Ring previousRing;
-  static int lastPosition=-1, lastPressed=-1, lastBattery=-1;
-  static LinkTrace trace;
-  static bool enrolled, enrolling, linked;
-  const int current = minuteOfDay(v, now);
+  static uint32_t art,epoch;
+  static int lastPosition,lastPressed,lastOffset,lastScroll,lastMinute,lastBattery;
   static bool guiding;
-  if (!v.connected && guiding) awaitingFresh = true;
-  if (*v.navigation || !v.enrolled) awaitingFresh = false;
-  const auto next = nav::present(v.connected, v.navigation, awaitingFresh, current);
-  guiding = next.status == nav::Status::Guiding;
-  if (page != Navigation && previous.status != nav::Status::Offline) previous = {};
-  if (page != Music && *media) memset(media, 0, sizeof(media));
+  int current=minuteOfDay(v,now);
+  if (!v.connected && guiding) awaitingFresh=true;
+  if (*v.navigation || !v.enrolled) awaitingFresh=false;
+  const auto next=nav::present(v.connected,v.navigation,awaitingFresh,current);
+  guiding=next.status==nav::Status::Guiding;
+  auto ring=shell::mirror(next);
+  bool visible=abs(motion.position)<shell::travel;
+  bool navVisible=visible && page==Navigation, musicVisible=visible && page==Music;
+  bool quick=motion.position<0;
+  bool settings=visible && page==Settings;
+  if (!navVisible) previous={};
+  if (!musicVisible && *media) memset(media,0,sizeof(media));
+  force |= !(ring==previousRing) || lastPosition!=motion.position ||
+           lastPressed!=motion.pressed || lastOffset!=motion.offset || lastScroll!=motion.scroll;
+  if ((visible && page==Home) || quick) force |= lastBattery!=battery;
+  if (visible && (page==Home || (settings && motion.category==2))) force |= current!=lastMinute;
+  if (quick || (settings && motion.category==1))
+    force |= panelState.linked!=v.connected || panelState.enrolling!=v.enrolling ||
+             panelState.enrolled!=v.enrolled;
+  if (navVisible) force |= !(next==previous) || v.artId!=art || v.linkEpoch!=epoch;
+  if (musicVisible) force |= strcmp(media,v.media)!=0;
+  if (!force) return;
 
-  if (page == Navigation) {
-    if (!force && next == previous && v.artId == previousArt && v.linkEpoch == previousEpoch) return;
-    previous = {};
-    uint8_t *alpha = copyArtwork(v);
-    if (v.artId && !alpha) { forceRefresh = true; return; }
-    const bool rendered = nav::render(pixels, next, alpha);
-    if (alpha) memset(alpha, 0, artwork::plane);
-    if (rendered) {
-      // The BLE task can clear guidance while composing. Recheck off-lock
-      // before starting the synchronous transfer and discard obsolete work.
-      const auto latest = snapshot();
-      if (latest.linkEpoch == v.linkEpoch && latest.connected == v.connected && latest.artId == v.artId &&
-          latest.navRevision == v.navRevision && !strcmp(latest.navigation, v.navigation)) {
-        screen.draw16bitRGBBitmap(0, 0, pixels, nav::side, nav::side);
-        previous = next;
-        previousArt = v.artId;
-        previousEpoch = v.linkEpoch;
-      } else {
-        forceRefresh = true;
-      }
-      memset(pixels, 0, nav::frameBytes);
-    }
-    return;
+  panelState.linked=v.connected;
+  panelState.enrolled=v.enrolled;
+  panelState.enrolling=v.enrolling;
+  panelState.level=brightness.index;
+  panelState.failed=brightness.failed;
+  if (navVisible) {
+    uint8_t *alpha=copyArtwork(v);
+    if (v.artId && !alpha) { forceRefresh=true; return; }
+    nav::render(pixels,next,alpha);
+    if (alpha) memset(alpha,0,artwork::plane);
+  } else if (musicVisible) {
+    memset(pixels,0,nav::frameBytes);
+    drawMusic(v);
   }
-  const auto ring = shell::mirror(next);
-  force |= !(ring == previousRing);
-  const bool inShell = !editingClock && (page == Home || page == Drawer);
-  if (inShell) {
-    const bool visible = motion.position < shell::travel;
-    if (!force && motion.position == lastPosition && motion.pressed == lastPressed &&
-        (!visible || (minute == current && battery == lastBattery))) return;
-    lastPosition = motion.position;
-    lastPressed = motion.pressed;
-    minute = current;
-    lastBattery = battery;
-  } else if (page == Music) {
-    if (!force && !strcmp(media, v.media)) return;
-    memcpy(media, v.media, sizeof(media));
-  } else if (editingClock) {
-    if (!force) return;
+  shell::render(pixels,page,{current,battery},motion,ring,panelState);
+  // Never publish superseded artwork, mirrored progress or media.
+  const auto latest=snapshot();
+  if (!(ring==shell::mirror(nav::present(latest.connected,latest.navigation,awaitingFresh,current))) ||
+      (navVisible && (latest.linkEpoch!=v.linkEpoch || latest.connected!=v.connected ||
+       latest.artId!=v.artId || latest.navRevision!=v.navRevision || strcmp(latest.navigation,v.navigation))) ||
+      (musicVisible && (latest.linkEpoch!=v.linkEpoch || strcmp(latest.media,v.media)))) {
+    forceRefresh=true;
   } else {
-    const auto &t = v.trace;
-    if (!force && (confirmingForget ||
-        (enrolled == v.enrolled && enrolling == v.enrolling && linked == v.connected &&
-         trace.disconnect == t.disconnect && trace.encryption == t.encryption &&
-         trace.keyBytes == t.keyBytes && trace.subscription == t.subscription &&
-         trace.clockWrite == t.clockWrite && trace.stop == t.stop))) return;
-    trace = t;
-    enrolled = v.enrolled;
-    enrolling = v.enrolling;
-    linked = v.connected;
-  }
-  if (inShell) {
-    shell::render(pixels, {current,battery}, motion, ring);
-  } else {
-    memset(pixels, 0, nav::frameBytes);
-    drawPage(v);
-    ring.paint(pixels);
-  }
-  // Never publish a stale mirrored distance or a superseded track.
-  const auto latest = snapshot();
-  const auto newest = nav::present(latest.connected, latest.navigation, awaitingFresh, current);
-  if (ring == shell::mirror(newest) &&
-      (page != Music || (latest.linkEpoch == v.linkEpoch && !strcmp(latest.media,v.media)))) {
     screen.draw16bitRGBBitmap(0,0,pixels,nav::side,nav::side);
-    previousRing = ring;
-  } else forceRefresh = true;
-  memset(pixels, 0, nav::frameBytes);
+    if (navVisible) { previous=next; art=v.artId; epoch=v.linkEpoch; }
+    if (musicVisible) memcpy(media,v.media,sizeof(media));
+    previousRing=ring;
+    lastPosition=motion.position;
+    lastPressed=motion.pressed;
+    lastOffset=motion.offset;
+    lastScroll=motion.scroll;
+    lastMinute=current;
+    lastBattery=battery;
+  }
+  memset(pixels,0,nav::frameBytes);
+}
+
+static void selectApp(Page destination) {
+  page=destination;
+  if (page==Navigation || page==Music) favorite=page;
+  motion=shell::Motion{};
+}
+
+// A valid tap must start and finish on the same target.
+static bool target(int x,int y,int w,int h) {
+  return abs(motion.startX-x)*2<w && abs(motion.startY-y)*2<h &&
+         abs(motion.x-x)*2<w && abs(motion.y-y)*2<h;
+}
+static void adjust(uint32_t now) {
+  int index=brightness.index;
+  if (target(116,182,100,78)) --index;
+  else if (target(350,182,100,78)) ++index;
+  else for (int i=0;i<6;i++) if (target(83+60*i,258,60,74)) index=i;
+  if (index<0 || index>=appearance::count || index==brightness.index) return;
+  brightness.index=index;
+  brightness.changed=now;
+  brightness.failed=false;
+  screen.setBrightness(brightness.value());
+}
+
+static void settingsTap(const LinkView &v,uint32_t now) {
+  using shell::Dialog;
+  auto &s=panelState;
+  if (s.dialog==Dialog::Clock) {
+    if (target(157,353,144,72)) s.dialog=Dialog::None;
+    if (target(309,353,144,72)) {
+      setClock(s.hour*3600+s.minute*60);
+      s.dialog=Dialog::None;
+    }
+    for (int i=0;i<2;i++) {
+      int x=159+148*i;
+      int delta=target(x,141,120,78) ? 1 : target(x,275,120,78) ? -1 : 0;
+      if (i) s.minute=(s.minute+60+delta)%60;
+      else s.hour=(s.hour+24+delta)%24;
+    }
+  } else if (s.dialog==Dialog::Guide) {
+    if (target(233,371,190,76)) s.dialog=Dialog::None;
+  } else if (s.dialog!=Dialog::None) {
+    if (v.enrolling) {
+      if (target(233,340,194,76)) cancelEnrollment();
+    } else if (target(233,302,208,70)) s.dialog=Dialog::None;
+    else if (target(233,374,188,70) && confirmationReady) {
+      if (s.dialog==Dialog::Confirm && v.enrolled) {
+        forgetPhone();
+        s.dialog=Dialog::None;
+      } else if (s.dialog==Dialog::Pair && !v.enrolled) openEnrollment();
+    }
+  } else if (motion.category==0) adjust(now);
+  else if (motion.category==1 && target(233,308,260,82)) {
+    s.dialog=v.enrolled ? Dialog::Confirm : Dialog::Pair;
+    dialogAt=now;
+    confirmationReady=false;
+  } else if (motion.category==2 && target(233,307,222,80)) {
+    int time=minuteOfDay(v,now);
+    s.hour=time<0 ? 0 : time/60;
+    s.minute=time<0 ? 0 : time%60;
+    s.dialog=Dialog::Clock;
+  } else if (motion.category==3 && target(233,326,222,80)) s.dialog=Dialog::Guide;
 }
 
 void setup() {
@@ -319,67 +315,77 @@ void setup() {
 }
 
 void loop() {
-  delay(motion.moving() ? 5 : 16); // scheduler yield, no animation wait
+  using keys::Event;
+  using shell::Dialog;
+  delay(motion.moving() || buttons.busy() ? 5 : 16);
   if (!panelReady) return;
-  uint32_t now = millis();
-  int a = yellow.release(now), b = blue.release(now), x, y;
-  static int touchX, touchY;
-  const int contact = touchSample(x,y);
-  if (contact > 0) { touchX=x; touchY=y; }
+  uint32_t now=millis();
+  Event action=buttons.sample(now,digitalRead(2)==LOW,digitalRead(1)==LOW);
+  int x=0,y=0;
+  int contact=touchSample(x,y);
   static uint32_t sampledAt;
-  if (page==Home && !contact && !motion.moving() && now-sampledAt>=20000) {
+  if ((page==Home || motion.position<0) && !contact && !motion.moving() && now-sampledAt>=20000) {
     sampledAt=now;
     battery=shell::estimate(batteryMillivolts());
   }
-  LinkView v = snapshot();
-  now = millis();
-  bool changed = forceRefresh;
-  forceRefresh = false;
-  const bool inShell = page == Home || page == Drawer;
-  const Page before = page;
-  if (a || b || editingClock || confirmingForget) motion.reset(page,contact!=0);
-  const int picked = motion.sample(now,contact,touchX,touchY,inShell);
-  const bool tap = motion.tap && !inShell && !a && !b;
-  x=touchX; y=touchY;
-  if (editingClock) {
-    changed |= a || b;
-    if (a) editHours = (editHours + 1) % 24;
-    if (b == 1) editMinutes = (editMinutes + 1) % 60;
-    if (b == 2) { setClock(editHours * 3600 + editMinutes * 60); editingClock = false; }
-  } else if (confirmingForget) {
-    if (b) forgetPhone();
-    if (a || b) { confirmingForget = false; changed = true; }
-  } else if (a) {
-    page = page == Drawer ? Navigation : static_cast<Page>((page + 1) % 4);
-  } else if (tap && y > 315) {
-    page = Drawer;
-  } else if (picked >= 0 && shell::apps[picked].page != Home) {
-    page = shell::apps[picked].page;
-  } else if (page == Home && b) {
-    changed = true;
-    uint32_t t = v.hasTime ? (v.seconds + (now - v.clockAt) / 1000) % 86400 : 0;
-    editHours = t / 3600; editMinutes = t / 60 % 60; editingClock = true;
-  } else if (page == Settings && b) {
-    if (v.enrolled && b == 2) { confirmingForget = true; changed = true; }
-    else if (!v.enrolled) openEnrollment();
-  } else if (page == Settings && tap && brightness.step(x, y, now)) {
-    screen.setBrightness(brightness.value());
-    changed = true;
-  } else if (page == Music && (b || (tap && y > 245 && y < 315))) {
-    sendControl(b || (x >= 165 && x <= 300) ? 'P' : x < 165 ? 'V' : 'N');
+  LinkView v=snapshot();
+  now=millis();
+  bool changed=forceRefresh || panelState.feedback!=buttons.feedback;
+  forceRefresh=false;
+  panelState.feedback=buttons.feedback;
+  auto &dialog=panelState.dialog;
+  if (dialog==Dialog::Pair) {
+    if (v.enrolling) pairingStarted=true;
+    if (v.enrolled || (pairingStarted && !v.enrolling)) {
+      pairingStarted=false;
+      dialog=Dialog::None;
+      motion.show(0,now,contact!=0);
+      changed=true;
+    }
   }
-  if (page != before) {
-    motion.reset(page,contact!=0);
+  bool modal=dialog!=Dialog::None;
+  if (modal && !contact && !motion.touching() && now-dialogAt>=500) confirmationReady=true;
+  if (contact>0 || motion.touching() || buttons.busy() || action!=Event::None) lastActivity=now;
+  if (action==Event::Next || action==Event::Previous || action==Event::Playback)
+    sendControl(action==Event::Next ? 'N' : action==Event::Previous ? 'V' : 'P');
+
+  if (!modal && (action==Event::Favorite || action==Event::Quick || action==Event::Launcher)) {
+    if (action==Event::Favorite) {
+      selectApp(page==Navigation ? Music : page==Music ? Navigation : favorite);
+      motion.show(0,now,contact!=0);
+    } else motion.show(action==Event::Quick ? -shell::travel : shell::travel,now,contact!=0);
     changed=true;
-  } else if (inShell && !motion.moving()) {
-    page = motion.position >= shell::travel ? Drawer : Home;
+  } else {
+    auto route=modal ? shell::Route::Modal :
+      page==Settings ? shell::Route::Categories : shell::Route::App;
+    // Any concurrent physical input invalidates a tap, especially Forget.
+    int picked=motion.sample(now,buttons.busy() || action!=Event::None ? -1 : contact,x,y,route);
+    if (picked>=0 && picked<shell::count) {
+      selectApp(shell::apps[picked].page);
+      changed=true;
+    } else if (motion.tap && motion.position<=0) {
+      if (motion.position<0) {
+        if (target(233,348,224,80)) selectApp(Settings);
+        else adjust(now);
+      } else if (page==Settings) settingsTap(v,now);
+      else if ((page==Navigation || page==Music) && motion.startY>315 && motion.y>315)
+        selectApp(page==Navigation ? Music : Navigation);
+      else if (page==Music) {
+        if (target(233,284,136,62)) sendControl('P');
+        if (target(106,284,118,62)) sendControl('V');
+        if (target(360,284,118,62)) sendControl('N');
+      }
+      changed=true;
+    }
+    if (motion.position==-shell::travel && !motion.touching() && !motion.moving() &&
+        now-lastActivity>=5000) motion.show(0,now);
   }
   if (brightness.due(now)) {
     saveBrightness();
-    changed |= page == Settings && brightness.failed;
-    v = snapshot();
-    now = millis();
+    changed |= brightness.failed;
+    v=snapshot();
+    now=millis();
   }
-  refresh(v, now, changed);
+  refresh(v,now,changed);
 }
 #endif
