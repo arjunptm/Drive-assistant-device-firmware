@@ -294,7 +294,12 @@ bool render(uint16_t *p, const View &v, const uint8_t *alpha) {
     if (v.minute >= 0 && v.minute < 1440)
       snprintf(clock, sizeof(clock), "%02d:%02d", v.minute / 60, v.minute % 60);
     center(p, digits, clock, 230);
-    center(p, medium, v.status == Status::Offline ? "Phone disconnected" :
+#if KEYCHAIN_E1_HID
+    const char *offline = "Companion idle";
+#else
+    const char *offline = "Phone disconnected";
+#endif
+    center(p, medium, v.status == Status::Offline ? offline :
            v.status == Status::Reconnected ? "Waiting for fresh guidance" : "Waiting for guidance", 285, gray);
     return true;
   }

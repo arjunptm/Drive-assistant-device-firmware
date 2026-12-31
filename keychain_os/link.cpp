@@ -1,5 +1,8 @@
 #if !defined(KEYCHAIN_M7_SHELL)
 #include "link.h"
+#if KEYCHAIN_E1_HID
+#include "consumer.h"
+#endif
 #include "artwork.h"
 #include <esp_heap_caps.h>
 #include <new>
@@ -35,7 +38,11 @@ portMUX_TYPE viewLock = portMUX_INITIALIZER_UNLOCKED;
 ble_npl_event work;
 ble_npl_callout expiry, idle;
 enum Action { Open, CancelWindow, Forget, Control, SetClock };
-struct Request { Action action; uint32_t generation; char command; };
+struct Request { Action action; uint32_t generation; char command;
+#if KEYCHAIN_E1_HID
+  uint32_t posted;
+#endif
+};
 QueueHandle_t requests;
 artwork::Receiver *images;
 uint8_t *uiAlpha;
@@ -65,6 +72,10 @@ bool eligible(uint16_t handle, ble_gap_conn_desc &d) {
   return d.sec_state.encrypted && d.sec_state.bonded && d.sec_state.key_size == 16 &&
          (currentOwner(d) || (!state.enrolled && windowOpen()));
 }
+#if KEYCHAIN_E1_HID
+void drop(uint16_t, const char *);
+#include "consumer_gatt.h"
+#endif
 int acceptFrame(uint16_t, uint16_t, ble_gatt_access_ctxt *, void *);
 bool startDiscovery() {
   static ble_gatt_chr_def chars[3]{};
@@ -76,17 +87,29 @@ bool startDiscovery() {
   chars[1].flags = BLE_GATT_CHR_F_NOTIFY;
   chars[1].val_handle = &controlHandle;
   chars[1].access_cb = acceptFrame; // No read/write properties on the control characteristic.
+#if KEYCHAIN_E1_HID
+  static ble_gatt_svc_def services[5]{};
+  hid::define(services+1);
+#else
   static ble_gatt_svc_def services[2]{};
+#endif
   services[0].type = BLE_GATT_SVC_TYPE_PRIMARY;
   services[0].uuid = &serviceId.u;
   services[0].characteristics = chars;
   ble_gatts_reset();
   ble_svc_gap_init();
   ble_svc_gatt_init();
+#if KEYCHAIN_E1_HID
+  if (ble_svc_gap_device_appearance_set(960) || ble_gatts_count_cfg(services) ||
+      ble_gatts_add_svcs(services) || ble_gatts_start() || !hid::input) return false;
+  // Queue invalidation for a previously subscribed bonded host before advertising.
+  if (state.enrolled) ble_svc_gatt_changed(1,0xffff);
+  return true;
+#else
   return !ble_gatts_count_cfg(services) && !ble_gatts_add_svcs(services) && !ble_gatts_start();
+#endif
 }
-void clearSession() {
-  subscribed = false;
+void clearCompanion() {
   state.connected = false;
   state.clearPrivate();
   state.artId = state.navRevision = 0;
@@ -96,6 +119,29 @@ void clearSession() {
     xSemaphoreGive(artLock);
   }
 }
+void clearSession() {
+  subscribed = false;
+#if KEYCHAIN_E1_HID
+  hid::reset();
+#endif
+  clearCompanion();
+}
+#if KEYCHAIN_E1_HID
+// Android can retain the physical link for HID after closing its app GATT client.
+// Bound silent-client exposure even if Android leaves both CCCDs enabled.
+void quiet(ble_npl_event *) {
+  if (state.connected) {
+    clearCompanion();
+    ++state.linkEpoch;
+    publish();
+  }
+}
+void companionActivity() {
+  state.connected = true;
+  if (ble_npl_callout_reset(&hid::lease,ble_npl_time_ms_to_ticks32(90000)))
+    drop(peer,"app timer");
+}
+#endif
 void drop(uint16_t handle, const char *stage) {
   if (handle == peer) {
     if (!closing) state.trace.stop = stage;
@@ -107,7 +153,13 @@ void drop(uint16_t handle, const char *stage) {
 }
 int gapEvent(ble_gap_event *, void *);
 int advertise() {
+#if KEYCHAIN_E1_HID
+  uint8_t advertisement[21 + sizeof(consumer::advertising)] = {2,1,6,17,7};
+  static_assert(sizeof(advertisement)<=31,"Legacy advertisement overflow");
+  memcpy(advertisement+21, consumer::advertising, sizeof(consumer::advertising));
+#else
   uint8_t advertisement[21] = {2, 1, 6, 17, 7};
+#endif
   memcpy(advertisement + 5, serviceId.value, sizeof(serviceId.value));
   uint8_t scan[] = {11, 9, 'K','e','y','c','h','a','i','n','O','S'};
   ble_gap_adv_params p{};
@@ -142,6 +194,17 @@ int gapEvent(ble_gap_event *e, void *) {
       if (e->subscribe.conn_handle == peer && e->subscribe.attr_handle == controlHandle) {
         subscribed = e->subscribe.cur_notify;
         if (subscribed) state.trace.subscription = true;
+#if KEYCHAIN_E1_HID
+        else {
+          hid::clocked = false;
+          ble_npl_callout_stop(&hid::lease);
+          quiet(nullptr);
+        }
+      } else if (e->subscribe.conn_handle == peer && e->subscribe.attr_handle == hid::input) {
+        hid::pulse.subscribed = e->subscribe.cur_notify;
+        hid::updateGate();
+        if (!hid::pulse.subscribed && hid::pulse.down) drop(peer,"hid unsubscribe");
+#endif
       }
       break;
     case BLE_GAP_EVENT_ENC_CHANGE:
@@ -153,6 +216,9 @@ int gapEvent(ble_gap_event *e, void *) {
         state.trace.keyBytes = d.sec_state.key_size;
         if (!d.sec_state.encrypted) drop(peer, "plain");
         else if (d.sec_state.key_size != 16) drop(peer, "key");
+#if KEYCHAIN_E1_HID
+        else hid::updateGate();
+#endif
       }
       break;
     case BLE_GAP_EVENT_DISCONNECT:
@@ -176,7 +242,13 @@ int acceptFrame(uint16_t handle, uint16_t, ble_gatt_access_ctxt *ctx, void *) {
   uint8_t frame[sizeof(state.navigation)];
   if (!n || n > sizeof(frame) || os_mbuf_copydata(ctx->om, 0, n, frame))
     return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
+#if KEYCHAIN_E1_HID
+  if (!subscribed) return BLE_ATT_ERR_INSUFFICIENT_AUTHOR;
+  // A new app client may start at revision 1 on an unchanged physical link.
+  if (hid::clocked && frame[0]!='T') {
+#else
   if (state.connected) {
+#endif
     if (images && (frame[0] == 'G' || frame[0] == 'I')) {
       const bool guidance = frame[0] == 'G';
       xSemaphoreTake(artLock, portMAX_DELAY);
@@ -186,6 +258,9 @@ int acceptFrame(uint16_t handle, uint16_t, ble_gatt_access_ctxt *ctx, void *) {
       const uint32_t id = images->wanted;
       xSemaphoreGive(artLock);
       if (!ok) return BLE_ATT_ERR_UNLIKELY;
+#if KEYCHAIN_E1_HID
+      companionActivity();
+#endif
       if (guidance || state.artId) publish();
       if (guidance && id) {
         // Repeat a cache miss on each fresh snapshot, including after lost feedback.
@@ -195,6 +270,9 @@ int acceptFrame(uint16_t handle, uint16_t, ble_gatt_access_ctxt *ctx, void *) {
       return 0;
     }
     if (!state.apply(frame, n, millis())) return BLE_ATT_ERR_UNLIKELY;
+#if KEYCHAIN_E1_HID
+    companionActivity();
+#endif
     if (images && frame[0] == 'N') {
       xSemaphoreTake(artLock, portMAX_DELAY);
       images->cancel();
@@ -215,6 +293,13 @@ int acceptFrame(uint16_t handle, uint16_t, ble_gatt_access_ctxt *ctx, void *) {
     ownerValid = state.enrolled = true;
     state.enrolling = false;
   }
+#if KEYCHAIN_E1_HID
+  clearCompanion();
+  hid::clocked = true;
+  hid::updateGate();
+  companionActivity();
+  if (closing) return BLE_ATT_ERR_UNLIKELY;
+#endif
   ++state.linkEpoch;
   state.connected = true;
   if (images) {
@@ -226,6 +311,10 @@ int acceptFrame(uint16_t handle, uint16_t, ble_gatt_access_ctxt *ctx, void *) {
   return 0;
 }
 void idleExpired(ble_npl_event *) {
+#if KEYCHAIN_E1_HID
+  ble_gap_conn_desc d{};
+  if (hid::pulse.subscribed && eligible(peer,d) && currentOwner(d)) return;
+#endif
   if (peer != noPeer && !state.connected) drop(peer, "idle");
 }
 void expire(ble_npl_event *) {
@@ -264,16 +353,24 @@ void process(ble_npl_event *) {
       deadline = millis() + 60000;
       ble_npl_callout_reset(&expiry, ble_npl_time_ms_to_ticks32(60000));
       publish();
+#if KEYCHAIN_E1_HID
+    } else if (r.action == Control) {
+      hid::press(r.generation, r.command, millis()-r.posted);
+#else
     } else if (r.action == Control && r.generation == state.generation && state.connected && subscribed) {
       ble_gap_conn_desc d{};
       if (!eligible(peer, d) || !strchr("PNV", r.command) || !r.command) continue;
       if (auto *om = ble_hs_mbuf_from_flat(&r.command, 1))
         ble_gatts_notify_custom(peer, controlHandle, om);
+#endif
     }
   }
 }
 void post(Action action, uint32_t gen = 0, char cmd = 0) {
   Request r{action, gen, cmd};
+#if KEYCHAIN_E1_HID
+  r.posted = millis();
+#endif
   if (xQueueSend(requests, &r, 0)) ble_npl_eventq_put(nimble_port_get_dflt_eventq(), &work);
 }
 } // namespace
@@ -302,6 +399,10 @@ bool startLink() {
   // forces MITM on encrypted ATT writes, which excludes SC Just Works.
   ble_hs_cfg.sm_sc_only = 0;
   NimBLEDevice::setSecurityIOCap(BLE_HS_IO_NO_INPUT_OUTPUT);
+#if KEYCHAIN_E1_HID
+  ble_npl_callout_init(&hid::up, nimble_port_get_dflt_eventq(), hid::release, nullptr);
+  ble_npl_callout_init(&hid::lease, nimble_port_get_dflt_eventq(), quiet, nullptr);
+#endif
   ble_npl_event_init(&work, process, nullptr);
   ble_npl_callout_init(&expiry, nimble_port_get_dflt_eventq(), expire, nullptr);
   ble_npl_callout_init(&idle, nimble_port_get_dflt_eventq(), idleExpired, nullptr);
@@ -327,5 +428,20 @@ void setClock(uint32_t seconds) { post(SetClock, seconds); }
 void openEnrollment() { post(Open); }
 void cancelEnrollment() { post(CancelWindow); }
 void forgetPhone() { post(Forget); }
+#if KEYCHAIN_E1_HID
+void setHidBattery(int percent) {
+  portENTER_CRITICAL(&viewLock);
+  hid::percent = percent;
+  portEXIT_CRITICAL(&viewLock);
+}
+void sendControl(char command) {
+  portENTER_CRITICAL(&viewLock);
+  bool ready = hid::armed;
+  uint32_t ticket = hid::publishedTicket;
+  portEXIT_CRITICAL(&viewLock);
+  if (ready) post(Control,ticket,command);
+}
+#else
 void sendControl(char command) { post(Control, snapshot().generation, command); }
+#endif
 #endif

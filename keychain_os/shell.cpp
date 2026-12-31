@@ -8,6 +8,11 @@
 
 namespace shell {
 namespace {
+#if KEYCHAIN_E1_HID
+constexpr const char *offlineText = "App idle";
+#else
+constexpr const char *offlineText = "Offline";
+#endif
 constexpr int radius = 220, center = 233;
 constexpr uint16_t white = 0xffff, quiet = edge::rgb(180,197,207);
 using face::Glyph;
@@ -276,7 +281,7 @@ struct Layout {
   }
   void quick(const HomeData &h,const Panel &v) const {
     char status[36];
-    const char *link=v.linked ? "Connected" : v.enrolling ? "Pairing" : "Offline";
+    const char *link=v.linked ? "Connected" : v.enrolling ? "Pairing" : offlineText;
     if (h.battery>=0) snprintf(status,sizeof status,"%s   /   ~%d%%",link,h.battery);
     else snprintf(status,sizeof status,"%s   /   Battery --",link);
     text(233,79,status,quiet,true);
@@ -293,7 +298,7 @@ struct Layout {
       text(233,345,v.failed ? "Unsaved" : "Brightness",v.failed ? danger : quiet);
       break;
     case 1:
-      text(233,176,v.linked ? "Connected" : v.enrolling ? "Pairing" : "Offline");
+      text(233,176,v.linked ? "Connected" : v.enrolling ? "Pairing" : offlineText);
       text(233,229,v.enrolled ? "Phone enrolled" : "No phone enrolled",quiet,true);
       pill(233,phoneEntry.y,246,v.enrolled ? "Forget phone" : "Pair phone");
       break;
