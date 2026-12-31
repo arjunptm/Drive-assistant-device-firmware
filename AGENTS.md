@@ -1,6 +1,8 @@
 # Smart Keychain fork
 
-For [Navigation Preview 05](keychain_os/README.md#navigation-preview-05) build the standalone sketch and include tests/approach_test.cpp alongside the D2 host suites. Keep the approach state in the display loop. Test both unmarked input and the optional K4 hint with real revision changes, expiry and cache loss. Use the central private Preview 05 handoff for recovery. D2 remains installed.
+For [Navigation Preview 05](keychain_os/README.md#navigation-preview-05) build the standalone sketch and include tests/approach_test.cpp alongside the D2 host suites. Keep the approach state in the display loop. Test both unmarked input and the optional K4 hint with real revision changes, expiry and cache loss. Use the central private Preview 05 handoff for recovery. Preview 05 is the installed baseline.
+
+For the offline Media study under central #63, build tests/media_art.cpp alone as C++17 with assertions enabled. Read [the host contract](MEDIA-ART.md). Use only synthetic inputs from the central Media tools. Keep outputs private and do not add the renderer to the standalone sketch. E1 HID remains on its own branch and requires independent authorization.
 
 Keep upstream README, license, notices and build instructions intact. This fork sits beside smart-keychain. Read ../smart-keychain/AGENTS.md and ../smart-keychain/HANDOFF.md first. Use ../smart-keychain/docs/knowledge/INDEX.md for relevant source revisions, build guidance and decisions. If the central checkout is unavailable, report that before repeating research.
 
