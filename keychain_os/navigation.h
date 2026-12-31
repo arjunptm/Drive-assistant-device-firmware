@@ -25,9 +25,12 @@ struct View {
   Symbol symbol = Symbol::Text;
   char street[193]{};
   Distance distance;
+  bool continuation = false;
+  uint8_t opacity = 255;
   int minute = -1;
   bool operator==(const View &v) const {
-    return status == v.status && symbol == v.symbol && minute == v.minute &&
+    return distance.fraction == v.distance.fraction && opacity == v.opacity &&
+           status == v.status && symbol == v.symbol && minute == v.minute &&
            !strcmp(street, v.street) && !strcmp(distance.number, v.distance.number) &&
            !strcmp(distance.unit, v.distance.unit);
   }

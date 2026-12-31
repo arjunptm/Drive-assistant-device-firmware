@@ -23,7 +23,8 @@ inline uint16_t gradient(float turn) {
 
 // Clockwise from north. Only visit the narrow annulus. The fixed angular
 // palette is independent of the current endpoint, including during retreat.
-inline void paint(uint16_t *pixels, int side, float progress, uint16_t warning = 0) {
+inline void paint(uint16_t *pixels, int side, float progress, uint16_t warning = 0,
+                  uint8_t opacity = 255) {
   const float center = (side - 1) * .5f, outer = side * .5f;
   const float inner = outer - thickness;
   const float angle = 6.28318531f * progress;
@@ -42,6 +43,14 @@ inline void paint(uint16_t *pixels, int side, float progress, uint16_t warning =
         if (warning) color = warning;
         else if (lit) color = dx < 0 && dy < 0
             ? gradient(1 + atan2f(dx, -dy) / 6.28318531f) : ice;
+        if (lit && !warning && opacity != 255) {
+          auto blend = [=](int shift, int mask) {
+            int base = (track >> shift) & mask;
+            int tip = (color >> shift) & mask;
+            return (base + ((tip - base) * opacity + 127) / 255) << shift;
+          };
+          color = uint16_t(blend(11,31) | blend(5,63) | blend(0,31));
+        }
         pixels[y * side + x] = color;
       }
     }
