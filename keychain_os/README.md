@@ -1,5 +1,15 @@
 # Keychain OS StopWatch candidate
 
+## Navigation Preview 05
+
+Standalone successor to accepted D2 for [central #56](https://github.com/arjunptm/smart-keychain/issues/56). The About label still identifies the D2 shell. Identify the candidate by revision and verified app image. No hardware evaluation yet.
+
+A fresh K4 numeric reading for a named ordinary turn can anchor the last confirmed arc if its image is available. The next guidance must carry explicit continuation permission, match the epoch, symbol, street and nonzero asset and follow without a revision gap. A miss, rejected composition, disconnect, clear or replacement disarms. Consecutive visibly identical revisions can reuse the same pixels.
+
+See approach.h for the provisional five-second freshness limit, three-second stationary hold and two-second fade. Only the fraction survives, never the digits. The 13 px gradient, distance conversion and calibration stay fixed. Blend toward the inactive track in 50 ms increments using the same state in Navigation and all mirrors. A fresh number always wins. Unmarked input preserves D2 behavior. Matching evidence cannot exclude two identical consecutive turns.
+
+Build tests/approach_test.cpp with keychain_os/shell.cpp and keychain_os/navigation.cpp as C++17 alongside the existing Navigation tests. Cover skipped revisions, rollover, stale and repeated posts, retreat, image and label changes, expiry and legacy peers. Keep the same off-screen compose and final snapshot check. No new buffers for artwork or frames.
+
 ## Stage D2 standalone
 
 Offline successor to installed D1. See [interaction decisions](https://github.com/arjunptm/smart-keychain/issues/52) and [physical semantics](https://github.com/arjunptm/smart-keychain/issues/41). No deployment approval.

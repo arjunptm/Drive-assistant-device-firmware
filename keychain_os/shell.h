@@ -25,12 +25,13 @@ struct HomeData {
 };
 struct Ring {
   float fill = -1;
-  bool operator==(Ring other) const { return fill == other.fill; }
+  uint8_t opacity = 255;
+  bool operator==(Ring other) const { return fill == other.fill && opacity == other.opacity; }
   void paint(uint16_t *pixels) const;
 };
 inline Ring mirror(const nav::View &view) {
-  return {view.status == nav::Status::Guiding && view.distance.valid()
-            ? view.distance.fraction : -1.0f};
+  return {view.status == nav::Status::Guiding && (view.distance.valid() || view.distance.fraction > 0)
+            ? view.distance.fraction : -1.0f, view.opacity};
 }
 
 // One signed vertical displacement. The app remains live under either surface.

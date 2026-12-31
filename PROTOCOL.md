@@ -1,5 +1,9 @@
 # Drive Assistant — BLE Protocol
 
+### StopWatch standalone · Navigation Preview 05
+
+The optional K4 G text form `turn-left|~|Example Road` (likewise turn-right) reserves a single nonnumeric distance character for an eligible distance-free continuation. The 184-byte budget still applies. Send only after current notification and artwork checks. It carries no distance, timer, arrow or identity. No new capability, packet, persistence or acknowledgment. D2 treats the field as invalid and leaves the distance blank. Preview 05 requires an independently matching recent numeric anchor and current artwork. Unmarked empty distance, legacy N, any invalidation or unresolved identity retain immediate inactive behavior. No change to the upstream device protocol.
+
 Connection between the Android app (BLE **central**) and the ESP32
 (BLE **peripheral / GATT server**).
 

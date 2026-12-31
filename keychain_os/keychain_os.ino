@@ -78,6 +78,7 @@ void loop() {
 #else
 #include "link.h"
 #include "navigation.h"
+#include "approach.h"
 #include "artwork.h"
 #include "appearance.h"
 #include <Preferences.h>
@@ -173,7 +174,9 @@ static void refresh(const LinkView &v,uint32_t now,bool force) {
   int current=minuteOfDay(v,now);
   if (!v.connected && guiding) awaitingFresh=true;
   if (*v.navigation || !v.enrolled) awaitingFresh=false;
-  const auto next=nav::present(v.connected,v.navigation,awaitingFresh,current);
+  static nav::Approach approach;
+  auto next=nav::present(v.connected,v.navigation,awaitingFresh,current);
+  approach.update(next,v.linkEpoch,v.navRevision,v.artId,now);
   guiding=next.status==nav::Status::Guiding;
   auto ring=shell::mirror(next);
   bool visible=abs(motion.position)<shell::travel;
@@ -200,7 +203,7 @@ static void refresh(const LinkView &v,uint32_t now,bool force) {
   panelState.failed=brightness.failed;
   if (navVisible) {
     uint8_t *alpha=copyArtwork(v);
-    if (v.artId && !alpha) { forceRefresh=true; return; }
+    if (v.artId && !alpha) { approach.reset(); forceRefresh=true; return; }
     nav::render(pixels,next,alpha);
     if (alpha) memset(alpha,0,artwork::plane);
   } else if (musicVisible) {
@@ -210,10 +213,11 @@ static void refresh(const LinkView &v,uint32_t now,bool force) {
   shell::render(pixels,page,{current,battery},motion,ring,panelState);
   // Never publish superseded artwork, mirrored progress or media.
   const auto latest=snapshot();
-  if (!(ring==shell::mirror(nav::present(latest.connected,latest.navigation,awaitingFresh,current))) ||
-      (navVisible && (latest.linkEpoch!=v.linkEpoch || latest.connected!=v.connected ||
-       latest.artId!=v.artId || latest.navRevision!=v.navRevision || strcmp(latest.navigation,v.navigation))) ||
-      (musicVisible && (latest.linkEpoch!=v.linkEpoch || strcmp(latest.media,v.media)))) {
+  if (latest.linkEpoch!=v.linkEpoch || latest.connected!=v.connected ||
+      latest.artId!=v.artId || latest.navRevision!=v.navRevision ||
+      strcmp(latest.navigation,v.navigation) || (musicVisible && strcmp(latest.media,v.media))) {
+    // A discarded composition cannot confirm a last visible position.
+    approach.reset();
     forceRefresh=true;
   } else {
     screen.draw16bitRGBBitmap(0,0,pixels,nav::side,nav::side);

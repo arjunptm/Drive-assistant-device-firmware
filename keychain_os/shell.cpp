@@ -245,7 +245,7 @@ int Motion::sample(uint32_t now,int contact,int px,int py,Route route,int items)
 }
 
 void Ring::paint(uint16_t *pixels) const {
-  if (fill>=0) edge::paint(pixels,nav::side,fill);
+  if (fill>=0) edge::paint(pixels,nav::side,fill,0,opacity);
 }
 
 namespace {

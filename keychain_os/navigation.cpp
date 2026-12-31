@@ -81,6 +81,7 @@ View present(bool connected, const char *payload, bool awaitingFresh, int minute
     if (!strcmp(entry.token, buffer)) v.symbol = entry.symbol;
 
   v.distance = parseDistance(distance);
+  v.continuation = !strcmp(distance, "~");
   strcpy(v.street, street);
   if (v.symbol != Symbol::Text || *street || v.distance.valid()) {
     v.status = Status::Guiding;
@@ -298,7 +299,7 @@ bool render(uint16_t *p, const View &v, const uint8_t *alpha) {
     return true;
   }
   const auto &d = v.distance;
-  edge::paint(p, side, d.fraction);
+  edge::paint(p, side, d.fraction, 0, v.opacity);
   instruction(p, v.street);
   if (!alpha || !artwork(p, alpha)) maneuver(p, v.symbol);
   if (d.valid()) {
