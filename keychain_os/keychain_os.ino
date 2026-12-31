@@ -146,7 +146,11 @@ static void musicFields(const char *value) {
 }
 static void drawMusic(const LinkView &v) {
   canvas.setTextColor(0xffff);
+#if KEYCHAIN_E1_HID
+  label(105,v.hidReady ? "HID ready" : "HID off",3);
+#else
   label(105,"Music",3);
+#endif
   if (*v.media) musicFields(v.media); else label(195,"No active music");
   label(288,"<    Play/Pause    >");
 }
@@ -193,6 +197,10 @@ static void refresh(const LinkView &v,uint32_t now,bool force) {
     force |= panelState.linked!=v.connected || panelState.enrolling!=v.enrolling ||
              panelState.enrolled!=v.enrolled;
   if (navVisible) force |= !(next==previous) || v.artId!=art || v.linkEpoch!=epoch;
+#if KEYCHAIN_E1_HID
+  static bool lastHidReady;
+  if (musicVisible) force |= lastHidReady!=v.hidReady;
+#endif
   if (musicVisible) force |= strcmp(media,v.media)!=0;
   if (!force) return;
 
@@ -222,6 +230,9 @@ static void refresh(const LinkView &v,uint32_t now,bool force) {
   } else {
     screen.draw16bitRGBBitmap(0,0,pixels,nav::side,nav::side);
     if (navVisible) { previous=next; art=v.artId; epoch=v.linkEpoch; }
+#if KEYCHAIN_E1_HID
+    if (musicVisible) lastHidReady=v.hidReady;
+#endif
     if (musicVisible) memcpy(media,v.media,sizeof(media));
     previousRing=ring;
     lastPosition=motion.position;
@@ -316,6 +327,9 @@ void setup() {
   // Show the local home view before starting the independent phone link.
   LinkView initial{};
   refresh(initial, millis(), true);
+#if KEYCHAIN_E1_HID
+  setHidBattery(battery);
+#endif
   if (!startLink()) { fault("BLE unavailable"); panelReady = false; return; }
 
   Serial.printf("Ready, free heap %u\n", ESP.getFreeHeap());
@@ -334,6 +348,9 @@ void loop() {
   if ((page==Home || motion.position<0) && !contact && !motion.moving() && now-sampledAt>=20000) {
     sampledAt=now;
     battery=shell::estimate(batteryMillivolts());
+#if KEYCHAIN_E1_HID
+    setHidBattery(battery);
+#endif
   }
   LinkView v=snapshot();
   now=millis();

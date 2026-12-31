@@ -1,8 +1,10 @@
 # Keychain OS StopWatch candidate
 
+See [E1 Pass 3A](../E1-HID.md) for the isolated experimental Consumer Control build. The default remains companion-only.
+
 ## Navigation Preview 05
 
-Standalone successor to accepted D2 for [central #56](https://github.com/arjunptm/smart-keychain/issues/56). The About label still identifies the D2 shell. Identify the candidate by revision and verified app image. No hardware evaluation yet.
+Standalone successor to accepted D2 for [central #56](https://github.com/arjunptm/smart-keychain/issues/56). The About label still identifies the D2 shell. Identify the candidate by revision and verified app image. Preview 05 passed stationary evaluation. The optional HID variant is offline only.
 
 A fresh K4 numeric reading for a named ordinary turn can anchor the last confirmed arc if its image is available. The next guidance must carry explicit continuation permission, match the epoch, symbol, street and nonzero asset and follow without a revision gap. A miss, rejected composition, disconnect, clear or replacement disarms. Consecutive visibly identical revisions can reuse the same pixels.
 

@@ -1,6 +1,8 @@
 # Smart Keychain fork
 
-For [Navigation Preview 05](keychain_os/README.md#navigation-preview-05) build the standalone sketch and include tests/approach_test.cpp alongside the D2 host suites. Keep the approach state in the display loop. Test both unmarked input and the optional K4 hint with real revision changes, expiry and cache loss. Use the central private Preview 05 handoff for recovery. D2 remains installed.
+For [Navigation Preview 05](keychain_os/README.md#navigation-preview-05) build the standalone sketch and include tests/approach_test.cpp alongside the D2 host suites. Keep the approach state in the display loop. Test both unmarked input and the optional K4 hint with real revision changes, expiry and cache loss. Use the central private Preview 05 handoff for recovery. Preview 05 is the accepted installed baseline.
+
+For [E1 Pass 3A](E1-HID.md) keep the default flags unchanged. Set KEYCHAIN_E1_HID=1 only in a fresh private staged standalone build. Run tests/consumer_test.cpp with assertions, both D2 and Preview 05 host configurations and the central private link simulation. Compare staged sources, effective security flags, support images and app slot before identifying the artifact. Keep private results in the central ignored e1-pass3a handoff. Use the accepted Preview 05 archive for recovery. No deployment, bond changes or host input tests without separate approval.
 
 Keep upstream README, license, notices and build instructions intact. This fork sits beside smart-keychain. Read ../smart-keychain/AGENTS.md and ../smart-keychain/HANDOFF.md first. Use ../smart-keychain/docs/knowledge/INDEX.md for relevant source revisions, build guidance and decisions. If the central checkout is unavailable, report that before repeating research.
 

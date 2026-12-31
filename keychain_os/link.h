@@ -12,9 +12,15 @@ struct LinkTrace {
 struct LinkView : LiveData {
   LinkTrace trace;
   bool enrolled, enrolling, connected;
+#if KEYCHAIN_E1_HID
+  bool hidReady = false;
+#endif
   uint32_t generation;
   uint32_t artId = 0, navRevision = 0, linkEpoch = 0;
 };
+#if KEYCHAIN_E1_HID
+void setHidBattery(int percent);
+#endif
 bool startLink();
 LinkView snapshot();
 // Borrowed by the UI until the frame has been composed.
