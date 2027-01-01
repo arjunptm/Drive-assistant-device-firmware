@@ -1,5 +1,16 @@
 # Keychain OS StopWatch candidate
 
+## E2B Media
+
+[Central #67](https://github.com/arjunptm/smart-keychain/issues/67) uses AI-e2b over #11. Preview 05 remains installed. The standalone app uses provisional grouped layout A and accepts Preview 05 printable play/pause payloads. The legacy channel carries no per-action mask, album tile or time. It shows black, no progress, and keeps previous, toggle and next available when the player is present. Nothing dispatches Like. An inactive or disconnected view clears stale labels and consumes control taps.
+
+- media.cpp shares the glyph atlas and single RGB565 surface. MEDIA_COMPARISON enables host B/C and numerical time. Do not include the separate media_art.cpp feasibility program in the sketch.
+- media_state.h assigns tap rectangles only after shell recognition. Keep A hold, B, chords, top and bottom swipes unchanged. The Media switch is a lower background tap. A single and double remain inert. FeedbackGate is a future binding guard only.
+- Instantiate Clock per link. Reset on disconnect, select an accepted epoch/session/item before accepting increasing timing revisions and reject old ownership outside the clock. Only expose validated Progress. Rebase at receipt, invalidate expired data and skip hidden or unchanged frames. Keep the back buffer clearing policy. redrawProgress requires an intact composition and cannot be used after the shell has moved, clipped or cleared it.
+- Run all existing Preview 05 checks and the two host programs described in AGENTS.md with C++17 assertions enabled. Use the central comparison tool with the ten filtered synthetic input tiles. Standalone builds use the Preview 05 flags and standard sketch toolchain. Existing recovery, support regions and security policy remain unchanged.
+
+The proposed extension needs independent negotiation. No wire-format change, HID dependency, Like dispatch or new gesture in E2B.
+
 ## Navigation Preview 05
 
 Standalone successor to accepted D2 for [central #56](https://github.com/arjunptm/smart-keychain/issues/56). The About label still identifies the D2 shell. Identify the candidate by revision and verified app image. No hardware evaluation yet.
