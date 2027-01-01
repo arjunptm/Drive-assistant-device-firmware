@@ -9,7 +9,7 @@ struct Font {
   int first, last;
   const Glyph &get(int c) const { return glyphs[c >= first && c <= last ? c - first : 0]; }
 };
-extern const Font &labelFont, &detailFont;
+extern const Font &headlineFont, &labelFont, &detailFont;
 
 inline int width(const Font &font, const char *s, int length = 193) {
   int w = 0;

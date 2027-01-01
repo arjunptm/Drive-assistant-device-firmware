@@ -6,7 +6,7 @@ enum Page { Home, Navigation, Music, Settings };
 namespace shell {
 struct Tile { Page page; const char *label; };
 constexpr Tile apps[] = {
-  {Navigation,"Navigation"}, {Music,"Music"}, {Settings,"Settings"}, {Home,"Home"}
+  {Navigation,"Navigation"}, {Music,"Media"}, {Settings,"Settings"}, {Home,"Home"}
 };
 constexpr int count = sizeof(apps) / sizeof(*apps);
 constexpr int travel = nav::side, pitch = 178;
