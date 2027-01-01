@@ -89,6 +89,7 @@ static shell::Motion motion;
 static int battery = -1;
 static Page page = Home;
 #include "buttons.h"
+#include "media.h"
 static keys::Recognizer buttons;
 static shell::Panel panelState;
 static Page favorite=Navigation;
@@ -99,56 +100,12 @@ static appearance::Brightness brightness;
 static bool awaitingFresh, forceRefresh;
 static bool panelReady;
 
-// Preserve the classic app layouts while sharing the single RGB565 surface.
-struct PageCanvas : Arduino_GFX {
-  PageCanvas() : Arduino_GFX(nav::side, nav::side) {}
-  bool begin(int32_t) override { return true; }
-  void writePixelPreclipped(int16_t x, int16_t y, uint16_t color) override {
-    pixels[y * nav::side + x] = color;
-  }
-};
-static PageCanvas canvas;
 static void fault(const char *message) {
   screen.fillScreen(0);
   screen.setTextColor(0xffff);
   screen.setTextSize(2);
   screen.setCursor(82,190);
   screen.print(message);
-}
-
-static void label(int y, const char *text, uint8_t size = 2) {
-  canvas.setTextSize(size);
-  canvas.setCursor(82, y);
-  canvas.print(text);
-}
-static void musicFields(const char *value) {
-  String text(value);
-  canvas.setTextWrap(false);
-  for (int i = 0; i < 3; i++) {
-    int cut = text.indexOf('|');
-    String field = cut < 0 ? text : text.substring(0, cut);
-    if (field.length() > 31) field = field.substring(0, 28) + "...";
-    // 380 px fits inside the circle even at the top row. Classic cells are 6x8.
-    for (int size = 3; size >= 2; --size) {
-      canvas.setTextSize(size);
-      int16_t x, y;
-      uint16_t width, height;
-      canvas.getTextBounds(field.c_str(), 0, 0, &x, &y, &width, &height);
-      if (width > 380) continue;
-      canvas.setCursor(233 - width / 2 - x, 176 + i * 40 - height / 2 - y);
-      canvas.print(field);
-      break;
-    }
-    if (cut < 0) break;
-    text = text.substring(cut + 1);
-  }
-  canvas.setTextWrap(true);
-}
-static void drawMusic(const LinkView &v) {
-  canvas.setTextColor(0xffff);
-  label(105,"Music",3);
-  if (*v.media) musicFields(v.media); else label(195,"No active music");
-  label(288,"<    Play/Pause    >");
 }
 
 static int minuteOfDay(const LinkView &v, uint32_t now) {
@@ -166,7 +123,7 @@ static void saveBrightness() {
 
 static void refresh(const LinkView &v,uint32_t now,bool force) {
   static nav::View previous;
-  static char media[sizeof(v.media)]{};
+  static char priorMedia[sizeof(v.media)]{};
   static shell::Ring previousRing;
   static uint32_t art,epoch;
   static int lastPosition,lastPressed,lastOffset,lastScroll,lastMinute,lastBattery;
@@ -184,7 +141,7 @@ static void refresh(const LinkView &v,uint32_t now,bool force) {
   bool quick=motion.position<0;
   bool settings=visible && page==Settings;
   if (!navVisible) previous={};
-  if (!musicVisible && *media) memset(media,0,sizeof(media));
+  if (!musicVisible && *priorMedia) memset(priorMedia,0,sizeof(priorMedia));
   force |= !(ring==previousRing) || lastPosition!=motion.position ||
            lastPressed!=motion.pressed || lastOffset!=motion.offset || lastScroll!=motion.scroll;
   if ((visible && page==Home) || quick) force |= lastBattery!=battery;
@@ -193,7 +150,7 @@ static void refresh(const LinkView &v,uint32_t now,bool force) {
     force |= panelState.linked!=v.connected || panelState.enrolling!=v.enrolling ||
              panelState.enrolled!=v.enrolled;
   if (navVisible) force |= !(next==previous) || v.artId!=art || v.linkEpoch!=epoch;
-  if (musicVisible) force |= strcmp(media,v.media)!=0;
+  if (musicVisible) force |= strcmp(priorMedia,v.media)!=0 || panelState.linked!=v.connected;
   if (!force) return;
 
   panelState.linked=v.connected;
@@ -207,8 +164,7 @@ static void refresh(const LinkView &v,uint32_t now,bool force) {
     nav::render(pixels,next,alpha);
     if (alpha) memset(alpha,0,artwork::plane);
   } else if (musicVisible) {
-    memset(pixels,0,nav::frameBytes);
-    drawMusic(v);
+    media::render(pixels,media::legacy(v.connected,v.media));
   }
   shell::render(pixels,page,{current,battery},motion,ring,panelState);
   // Never publish superseded artwork, mirrored progress or media.
@@ -222,7 +178,7 @@ static void refresh(const LinkView &v,uint32_t now,bool force) {
   } else {
     screen.draw16bitRGBBitmap(0,0,pixels,nav::side,nav::side);
     if (navVisible) { previous=next; art=v.artId; epoch=v.linkEpoch; }
-    if (musicVisible) memcpy(media,v.media,sizeof(media));
+    if (musicVisible) memcpy(priorMedia,v.media,sizeof(priorMedia));
     previousRing=ring;
     lastPosition=motion.position;
     lastPressed=motion.pressed;
@@ -375,12 +331,14 @@ void loop() {
         if (target(233,348,224,80)) selectApp(Settings);
         else adjust(now);
       } else if (page==Settings) settingsTap(v,now);
-      else if ((page==Navigation || page==Music) && motion.startY>315 && motion.y>315)
-        selectApp(page==Navigation ? Music : Navigation);
+      else if (page==Navigation && motion.startY>315 && motion.y>315)
+        selectApp(Music);
       else if (page==Music) {
-        if (target(233,284,136,62)) sendControl('P');
-        if (target(106,284,118,62)) sendControl('V');
-        if (target(360,284,118,62)) sendControl('N');
+        auto view=media::legacy(v.connected,v.media);
+        char key=media::tap(media::Layout::A,motion.startX,motion.startY,
+                            motion.x,motion.y,view.enabled);
+        if (key=='S') selectApp(Navigation);
+        else if (key) sendControl(key);
       }
       changed=true;
     }

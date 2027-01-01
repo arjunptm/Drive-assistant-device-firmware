@@ -1,5 +1,7 @@
 # Drive Assistant
 
+[Native Media](keychain_os/README.md#e2b-media) is an offline StopWatch candidate under review.
+
 **Drive Assistant** is a small, round display for your car dashboard or bike
 handlebar that shows **Google Maps turn-by-turn navigation** coming from your
 Android phone — the maneuver icon, the distance and the street name. It also

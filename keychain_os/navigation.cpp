@@ -9,7 +9,7 @@
 
 namespace face {
 #include "nav_font.h"
-const Font &labelFont = medium, &detailFont = small;
+const Font &headlineFont = large, &labelFont = medium, &detailFont = small;
 } // namespace face
 
 namespace nav {

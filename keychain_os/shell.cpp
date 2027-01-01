@@ -327,7 +327,7 @@ struct Layout {
       text(233,76,"Controls",edge::ice);
       const char *lines[]={"Double B   /   Previous","Hold B   /   Play or pause",
         "Hold A+B   /   Quick Settings","Hold for 2 seconds, release",
-        "Swipe in from top or bottom","Tap low to swap Nav / Music"};
+        "Swipe in from top or bottom","Tap low to swap Nav / Media"};
       for (int i=0;i<6;i++) text(233,126+39*i,lines[i],i==3 ? edge::ice : white,true);
       pill(233,371,160,"Back");
       return;
@@ -405,7 +405,9 @@ void render(uint16_t *p,Page page,const HomeData &h,const Motion &m,
     }
     if (page==Navigation && !shift) return;
   }
-  clip(p);
+  // Let stationary Media bleed to the bezel when the system edge is idle.
+  // Drawer and Quick Settings transitions still use their original clipping.
+  if (page!=Music || shift || ring.fill>=0) clip(p);
   ring.paint(p);
 }
 } // namespace shell

@@ -1,5 +1,7 @@
 # Smart Keychain fork
 
+For [E2B](keychain_os/README.md#e2b-media) keep the installed Preview 05 pair separate. Use media_state_test.cpp with shell.cpp and navigation.cpp, then media_compare.cpp with those plus media.cpp, twice with and without MEDIA_COMPARISON. Never define it in a standalone build. Keep legacy payloads and controls for E2B. Check the ignored central e2 handoff and tools/media_art/comparison.py. Preserve the older artwork-only harness independently.
+
 For [Navigation Preview 05](keychain_os/README.md#navigation-preview-05) build the standalone sketch and include tests/approach_test.cpp alongside the D2 host suites. Keep the approach state in the display loop. Test both unmarked input and the optional K4 hint with real revision changes, expiry and cache loss. Use the central private Preview 05 handoff for recovery. Preview 05 is the installed baseline.
 
 For the offline Media study under central #63, build tests/media_art.cpp alone as C++17 with assertions enabled. Read [the host contract](MEDIA-ART.md). Use only synthetic inputs from the central Media tools. Keep outputs private and do not add the renderer to the standalone sketch. E1 HID remains on its own branch and requires independent authorization.
