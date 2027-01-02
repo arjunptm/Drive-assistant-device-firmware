@@ -136,9 +136,34 @@ static void feedback() {
   assert(g.visible(b,6300)==Feedback::None);
 }
 
+static void targeting() {
+  PressTarget gate;
+  assert(!gate.finish(1));
+  gate.begin(0);
+  assert(!gate.finish(0));
+  gate.begin(11);
+  assert(!gate.finish(12)); // owner changed under the contact
+  assert(!gate.finish(11)); // release is consumed even on rejection
+  gate.begin(13);
+  assert(gate.finish(13) && !gate.finish(13));
+  keys::Recognizer buttons;
+  buttons.sample(0,false,false);
+  gate.begin(14);
+  buttons.sample(10,false,true);
+  buttons.sample(45,false,true);
+  buttons.sample(80,false,false);
+  buttons.sample(115,false,false);
+  assert(buttons.sample(395,false,false)==keys::Event::Next);
+  assert(!gate.finish(15)); // pending Next cannot affect a replacement
+  TimePixels none, a({true,0,5662000}), b({true,999,5662000}), c({true,1000,5662000});
+  assert(a.digitsChanged(none) && !b.changed(a) && c.digitsChanged(b));
+  assert(c.changed(b) && !c.changed(c) && none.changed(c));
+}
+
 int main() {
   for (auto l:{Layout::A,Layout::B,Layout::C}) contacts(l);
   timing();
   feedback();
+  targeting();
   puts("PASS Media targets, shell arbitration, timing, ownership and delayed A feedback");
 }
