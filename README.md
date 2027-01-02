@@ -1,6 +1,6 @@
 # Drive Assistant
 
-[Native Media](keychain_os/README.md#e2b-media) is an offline StopWatch candidate under review.
+[Native Media](keychain_os/README.md#e2c-media) uses optional K5 with composition C and a timing-free fallback. Preview 05 remains installed. The integrated candidate awaits separate deployment approval.
 
 **Drive Assistant** is a small, round display for your car dashboard or bike
 handlebar that shows **Google Maps turn-by-turn navigation** coming from your

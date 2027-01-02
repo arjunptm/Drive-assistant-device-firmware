@@ -16,7 +16,8 @@ struct View {
   const Tile *tile=nullptr;
 };
 View legacy(bool connected,const char *payload);
-void render(uint16_t *pixels,const View &view,Layout layout=Layout::A);
-// Only for an intact Media surface with unchanged content, before shell composition.
+void render(uint16_t *pixels,const View &view,Layout layout=Layout::C);
+// Only for an intact stationary Media surface with unchanged scene and no overlays.
 void redrawProgress(uint16_t *pixels,const View &view);
+void redrawTime(uint16_t *pixels,const View &view,bool numbers);
 } // namespace media

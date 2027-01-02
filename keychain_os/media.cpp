@@ -43,7 +43,26 @@ uint16_t shade(const uint16_t *src,int x,int y) {
   return uint16_t(channel(c.r)<<11 | channel(c.g)<<5 | channel(c.b));
 }
 
-void line(uint16_t *p,const Font &font,const char *s,int baseline,int limit,int opacity=256) {
+// Prefer a word break, unless that would discard most of the line (a long
+// URL, for example). A space immediately after the cut is already a break.
+int fit(const Font &font,const char *s,int limit,int nextLimit=0) {
+  int n=0, used=0, word=0;
+  while (s[n] && used+font.get(s[n]).advance<=limit) {
+    if (s[n]==' ') word=n;
+    used+=font.get(s[n++]).advance;
+  }
+  if (s[n] && s[n]!=' ' && word) {
+    int end=n;
+    while (s[end] && s[end]!=' ') ++end;
+    bool fitsNext=nextLimit && width(font,s+word+1,end-word-1)<=nextLimit;
+    if (fitsNext || width(font,s,word)*5>=limit*3) n=word;
+  }
+  while (n && s[n-1]==' ') --n;
+  return n;
+}
+
+void line(uint16_t *p,const Font &font,const char *s,int baseline,int limit,int opacity=256,
+          int left=-1) {
   char buf[90]{};
   int n=0;
   while (*s && n<85) {
@@ -52,11 +71,11 @@ void line(uint16_t *p,const Font &font,const char *s,int baseline,int limit,int 
     buf[n++]=ch<32 || ch>126 ? '?' : char(ch);
   }
   if (width(font,buf)>limit) {
-    int dots=width(font,"...");
-    while (n && (width(font,buf)+dots>limit || buf[n-1]==' ')) buf[--n]=0;
+    n=fit(font,buf,limit-width(font,"..."));
+    while (n && strchr(" .,:;-",buf[n-1])) --n;
     memcpy(buf+n,"...",4);
   }
-  int x=(side-width(font,buf))/2;
+  int x=left<0 ? (side-width(font,buf))/2 : left;
   for (const char *ch=buf; *ch; ++ch) {
     auto &g=font.get(*ch);
     for (int i=0;i<g.w*g.h;++i) {
@@ -73,22 +92,21 @@ void line(uint16_t *p,const Font &font,const char *s,int baseline,int limit,int 
 void labels(uint16_t *p,const View &v,Layout layout) {
   bool spread=layout==Layout::B;
   auto name=*v.title ? v.title : "Untitled";
-  if (width(headlineFont,name)<=328)
-    line(p,headlineFont,name,spread ? 126 : 141,328);
+  // Chords stay inside r=201 even at the top of an ascender. The outer
+  // band can therefore be restored without ever cutting a letter.
+  const int firstLimit=spread ? 282 : 308;
+  if (width(headlineFont,name)<=firstLimit)
+    line(p,headlineFont,name,spread ? 126 : 141,firstLimit);
   else {
-    // Two circular chords. Prefer an intact last word on line one.
-    const auto &font=width(headlineFont,name)>568 ? labelFont : headlineFont;
-    int split=0, n=0;
-    while (name[n] && width(font,name,n+1)<=266) {
-      ++n;
-      if (name[n]==' ') split=n;
-    }
-    if (!split || width(font,name,split)<100) split=n;
+    int split=fit(headlineFont,name,228,314);
+    bool smaller=width(headlineFont,name+split)>314;
+    const auto &font=smaller ? labelFont : headlineFont;
+    if (smaller) split=fit(font,name,248,324);
     char first[86]{};
     memcpy(first,name,split);
-    line(p,font,first,104,266);
+    line(p,font,first,104,smaller ? 248 : 228);
     while (name[split]==' ') ++split;
-    line(p,font,name+split,146,342);
+    line(p,font,name+split,146,smaller ? 324 : 314);
   }
   if (!spread || v.feedback==Feedback::None)
     line(p,labelFont,v.artist,spread ? 360 : 193,spread ? 286 : 370,219);
@@ -115,14 +133,11 @@ void control(uint16_t *pixels, int cx, int centerY, int direction, bool playing,
   }
 }
 
-#ifdef MEDIA_COMPARISON
 void stamp(char *s,uint32_t ms) {
   unsigned t=ms/1000;
   if (t>=3600) snprintf(s,16,"%u:%02u:%02u",t/3600,t/60%60,t%60);
   else snprintf(s,16,"%u:%02u",t/60,t%60);
 }
-
-#endif
 
 void response(uint16_t *p,Feedback feedback) {
   bool liked=feedback==Feedback::Liked;
@@ -152,6 +167,21 @@ void response(uint16_t *p,Feedback feedback) {
 
 bool timed(const View &v) {
   return active(v) && v.time.valid && v.time.durationMs && v.time.positionMs<=v.time.durationMs;
+}
+
+void lower(uint16_t *p,const View &v) {
+  if (!active(v)) return;
+  if (v.feedback!=Feedback::None) response(p,v.feedback);
+  else if (v.state==State::Buffering) line(p,detailFont,"Buffering...",390,200);
+  else if (timed(v)) {
+    char a[16],b[16],both[36];
+    stamp(a,v.time.positionMs);
+    stamp(b,v.time.durationMs);
+    snprintf(both,sizeof(both),"%s / %s",a,b);
+    // Tabular digits. Fix the slash and total even across 9:59 or 59:59.
+    int x=(side-width(detailFont," / "))/2-width(detailFont,a);
+    line(p,detailFont,both,389,238,232,x);
+  }
 }
 } // namespace
 
@@ -197,9 +227,19 @@ void redrawProgress(uint16_t *p,const View &v) {
   }
 }
 
+void redrawTime(uint16_t *p,const View &v,bool numbers) {
+  if (numbers) {
+    auto src=source(v);
+    for (int y=364;y<=405;++y) for (int x=112;x<=353;++x)
+      p[y*side+x]=shade(src,x,y);
+    lower(p,v);
+  }
+  redrawProgress(p,v);
+}
+
 void render(uint16_t *p,const View &v,Layout layout) {
 #ifndef MEDIA_COMPARISON
-  layout=Layout::A;
+  layout=Layout::C;
 #endif
   auto src=source(v);
   if (src) {
@@ -210,17 +250,8 @@ void render(uint16_t *p,const View &v,Layout layout) {
   else line(p,labelFont,v.state==State::Offline ? "Phone disconnected" : "Nothing playing",151,330);
   for (int i=0;i<3;i++)
     control(p,controlX(i),controlY(layout),i-1,v.state==State::Playing,active(v) && (v.enabled&(1<<i)));
-  if (active(v) && v.feedback!=Feedback::None) response(p,v.feedback);
-  else if (v.state==State::Buffering) line(p,detailFont,"Buffering...",390,200);
-#ifdef MEDIA_COMPARISON
-  else if (layout==Layout::C && timed(v)) {
-    char a[16],b[16],both[36];
-    stamp(a,v.time.positionMs);
-    stamp(b,v.time.durationMs);
-    snprintf(both,sizeof(both),"%s / %s",a,b);
-    line(p,detailFont,both,389,218,232);
-  }
-#endif
+  if (layout==Layout::C || v.state==State::Buffering || v.feedback!=Feedback::None)
+    lower(p,v);
   if (timed(v)) redrawProgress(p,v);
 }
 } // namespace media

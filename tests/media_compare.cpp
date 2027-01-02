@@ -1,5 +1,5 @@
 // C++17 with navigation.cpp, shell.cpp and media.cpp. Enable MEDIA_COMPARISON
-// for B/C studies. Run without it for independent A parity. Assertions required.
+// for A/B/C studies. Run without it for independent C parity. Assertions required.
 #include "../keychain_os/media.h"
 #include "../keychain_os/shell.h"
 #include "../keychain_os/perimeter.h"
@@ -26,6 +26,16 @@ void test() {
   auto v=legacy(true,"pause|Title|Channel");
   assert(v.enabled==7 && v.state==State::Paused && !strcmp(v.artist,"Channel"));
   assert(!v.time.valid && !v.tile);
+  // Never leave "Telescop" on the first line or a fragment at the ellipsis.
+  render(frame,legacy(true,"play|Building a Telescope from Scratch in a Tiny Workshop|Studio"));
+  render(reference,legacy(true,"play|Building a Telescope from Scratch...|Studio"));
+  assert(!memcmp(frame,reference,sizeof frame));
+  auto unusual=legacy(true,"play|Who?! [Studio] / Episode 7|A, B, C + D & E");
+  unusual.title[1]=char(0xe2);
+  render(frame,unusual);
+  unusual.title[1]='?';
+  render(reference,unusual);
+  assert(!memcmp(frame,reference,sizeof frame));
   memset(&cover,255,sizeof cover);
   v.tile=&cover;
   v.owner={1,1,1};
@@ -51,15 +61,40 @@ void test() {
   render(frame,v);
   for (unsigned ms : {0u,1u,50000u,99999u,100000u}) {
     v.time={true,ms,100000};
-    redrawProgress(frame,v);
+    redrawTime(frame,v,true);
     render(reference,v);
     assert(!memcmp(frame,reference,sizeof frame));
     assert(frame[(ms==50000 ? 440 : 25)*side+233]==edge::rgb(255,53,73));
   }
   v.time={};
-  redrawProgress(frame,v);
+  redrawTime(frame,v,true);
   render(reference,v);
   assert(!memcmp(frame,reference,sizeof frame));
+  // Compare a real shell overlay against every partial-refresh path, including
+  // late time and expiry, a backward seek and hour / minute width changes.
+  for (auto duration : {5662000u,4294967295u}) {
+    auto compose=[&](uint16_t *buf) {
+      render(buf,v);
+      shell::render(buf,Music,{},{},{.93f},{});
+    };
+    v.state=State::Playing;
+    v.time={};
+    compose(frame);
+    TimePixels prior;
+    for (unsigned ms : {0u,1u,999u,1000u,599999u,600000u,3599999u,3600000u,
+                        duration-1,duration,45000u}) {
+      v.time={true,ms,duration};
+      TimePixels next(v.time);
+      redrawTime(frame,v,next.digitsChanged(prior));
+      prior=next;
+      compose(reference);
+      assert(!memcmp(frame,reference,sizeof frame));
+    }
+    v.time={};
+    redrawTime(frame,v,true);
+    compose(reference);
+    assert(!memcmp(frame,reference,sizeof frame));
+  }
   for (auto state : {State::Idle,State::Offline}) {
     v.state=state;
     render(frame,v);
@@ -67,6 +102,14 @@ void test() {
   }
   v.state=State::Playing;
   v.time={true,750,1000};
+  render(frame,v);
+  shell::render(frame,Music,{},{},{.12f},{});
+  for (shell::Ring ring : {shell::Ring{.95f},shell::Ring{.95f,110},shell::Ring{.3f}}) {
+    ring.paint(frame);
+    render(reference,v);
+    shell::render(reference,Music,{},{},ring,{});
+    assert(!memcmp(frame,reference,sizeof frame));
+  }
   auto bench=[&](const char *label,auto fn) {
     auto start=std::chrono::steady_clock::now();
     for (int i=0;i<24;i++) { v.time.positionMs=750+i; fn(); }
@@ -75,6 +118,7 @@ void test() {
   };
   bench("covered",[&]{render(frame,v);});
   bench("band",[&]{redrawProgress(frame,v);});
+  bench("band and digits",[&]{redrawTime(frame,v,true);});
   bench("dual",[&]{render(frame,v);shell::Ring{.84f}.paint(frame);});
   shell::Motion m;
   m.position=150;

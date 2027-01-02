@@ -1,8 +1,14 @@
 # Keychain OS StopWatch candidate
 
+## E2C Media
+
+[Central #71](https://github.com/arjunptm/smart-keychain/issues/71) integrates [K5](../PROTOCOL.md#k5-media) with the existing secure standalone. Production always uses composition C. Invalid timing removes the read-only inner ring and numbers while retaining the grouped title, credits and playback targets. The outer Navigation band remains independent. Disabled targets consume taps. Contacts and delayed B commands capture the original control generation. A single and double do nothing.
+
+The link owns one validated pending or complete tile. The display loop copies a matching version under the existing mutex. Only the currently visible stationary frame may remain intact for partial repaint. A full panel transfer still follows a changed frame. The E2B section below records the older candidate. Comparison builds now enable A and B in addition to C. See AGENTS.md for current host tests. No HID or account path.
+
 ## E2B Media
 
-[Central #67](https://github.com/arjunptm/smart-keychain/issues/67) uses AI-e2b over #11. Preview 05 remains installed. The standalone app uses provisional grouped layout A and accepts Preview 05 printable play/pause payloads. The legacy channel carries no per-action mask, album tile or time. It shows black, no progress, and keeps previous, toggle and next available when the player is present. Nothing dispatches Like. An inactive or disconnected view clears stale labels and consumes control taps.
+[Central #67](https://github.com/arjunptm/smart-keychain/issues/67) uses AI-e2b over #11. Preview 05 remains installed. The E2B standalone app used provisional grouped layout A and accepts Preview 05 printable play/pause payloads. The legacy channel carries no per-action mask, album tile or time. It shows black, no progress, and keeps previous, toggle and next available when the player is present. Nothing dispatches Like. An inactive or disconnected view clears stale labels and consumes control taps.
 
 - media.cpp shares the glyph atlas and single RGB565 surface. MEDIA_COMPARISON enables host B/C and numerical time. Do not include the separate media_art.cpp feasibility program in the sketch.
 - media_state.h assigns tap rectangles only after shell recognition. Keep A hold, B, chords, top and bottom swipes unchanged. The Media switch is a lower background tap. A single and double remain inert. FeedbackGate is a future binding guard only.

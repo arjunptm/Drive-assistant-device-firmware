@@ -2,6 +2,7 @@
 #include <Arduino.h>
 
 #include "frame.h"
+#include "media.h"
 
 // Local stages only. Preserve the last attempt across disconnect.
 struct LinkTrace {
@@ -13,6 +14,8 @@ struct LinkView : LiveData {
   LinkTrace trace;
   bool enrolled, enrolling, connected;
   uint32_t generation;
+  uint32_t mediaVersion=0, controlVersion=0;
+  unsigned mediaEnabled=0;
   uint32_t artId = 0, navRevision = 0, linkEpoch = 0;
 };
 bool startLink();
@@ -23,4 +26,5 @@ void setClock(uint32_t seconds);
 void openEnrollment();
 void cancelEnrollment();
 void forgetPhone();
-void sendControl(char command);
+bool copyMedia(const LinkView &,media::View &,media::Tile &,media::Clock &);
+void sendControl(char command,uint32_t controlVersion);

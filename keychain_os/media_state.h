@@ -53,6 +53,29 @@ struct Progress {
   }
 };
 
+// Changes to a selected item, its playback phase, action mask or connection
+// invalidate pending input. Position corrections and tiles do not.
+struct PressTarget {
+  uint32_t version=0;
+  void begin(uint32_t current) { version=current; }
+  bool finish(uint32_t current) {
+    bool matched=version && version==current;
+    version=0;
+    return matched;
+  }
+};
+
+struct TimePixels {
+  int step=-1;
+  uint32_t elapsed=0, total=0;
+  explicit TimePixels(Progress p={}) :
+      step(p.step()),elapsed(p.positionMs/1000),total(p.durationMs/1000) {}
+  bool digitsChanged(TimePixels prior) const {
+    return (step<0)!=(prior.step<0) || total!=prior.total || elapsed!=prior.elapsed;
+  }
+  bool changed(TimePixels prior) const { return step!=prior.step || digitsChanged(prior); }
+};
+
 // No cross-device timestamp arithmetic. The sender projects position at
 // dispatch and provides a remaining timing budget. Receipt starts local time.
 // Expiration affects only timing, never the connection, metadata or controls.

@@ -1,6 +1,7 @@
 #if !defined(KEYCHAIN_M7_SHELL)
 #include "link.h"
 #include "artwork.h"
+#include "media_wire.h"
 #include <esp_heap_caps.h>
 #include <new>
 #include <NimBLEDevice.h>
@@ -40,6 +41,16 @@ QueueHandle_t requests;
 artwork::Receiver *images;
 uint8_t *uiAlpha;
 SemaphoreHandle_t artLock;
+media::MediaReceiver player;
+
+void resetMedia(uint32_t epoch) {
+  if (artLock) xSemaphoreTake(artLock,portMAX_DELAY);
+  player.reset(epoch);
+  state.mediaEnabled=0;
+  ++state.mediaVersion;
+  ++state.controlVersion;
+  if (artLock) xSemaphoreGive(artLock);
+}
 
 void feedback(const uint8_t *bytes, size_t n) {
   // Called only inside an authenticated application write on the subscribed peer.
@@ -89,6 +100,7 @@ void clearSession() {
   subscribed = false;
   state.connected = false;
   state.clearPrivate();
+  resetMedia(0);
   state.artId = state.navRevision = 0;
   if (images) {
     xSemaphoreTake(artLock, portMAX_DELAY);
@@ -194,7 +206,31 @@ int acceptFrame(uint16_t handle, uint16_t, ble_gatt_access_ctxt *ctx, void *) {
       }
       return 0;
     }
+    if (frame[0]=='S' || frame[0]=='D') {
+      if (!artLock) return BLE_ATT_ERR_UNLIKELY;
+      xSemaphoreTake(artLock,portMAX_DELAY);
+      const auto change=player.receive(frame,n,millis());
+      bool visible=change==media::Change::Visible || change==media::Change::Controls;
+      if (visible) {
+        ++state.mediaVersion;
+        if (change==media::Change::Controls) ++state.controlVersion;
+        state.mediaEnabled=player.mask();
+        memset(state.media,0,sizeof(state.media));
+      }
+      xSemaphoreGive(artLock);
+      if (visible) publish();
+      // Malformed decoration can never tear down an otherwise healthy link.
+      return change==media::Change::Invalid && frame[0]=='S' ? BLE_ATT_ERR_UNLIKELY : 0;
+    }
+    if (frame[0]=='M' && player.extended()) return 0;
     if (!state.apply(frame, n, millis())) return BLE_ATT_ERR_UNLIKELY;
+    if (frame[0]=='M') {
+      if (artLock) xSemaphoreTake(artLock,portMAX_DELAY);
+      ++state.mediaVersion;
+      ++state.controlVersion;
+      state.mediaEnabled=*state.media?7:0;
+      if (artLock) xSemaphoreGive(artLock);
+    }
     if (images && frame[0] == 'N') {
       xSemaphoreTake(artLock, portMAX_DELAY);
       images->cancel();
@@ -215,11 +251,17 @@ int acceptFrame(uint16_t handle, uint16_t, ble_gatt_access_ctxt *ctx, void *) {
     ownerValid = state.enrolled = true;
     state.enrolling = false;
   }
-  ++state.linkEpoch;
+  if (++state.linkEpoch==0) ++state.linkEpoch;
+  resetMedia(state.linkEpoch);
   state.connected = true;
   if (images) {
     const uint8_t available[] = {'K', '4'};
     feedback(available, sizeof(available));
+  }
+  if (artLock) {
+    uint8_t cap[6]={'K','5'};
+    media::write32(cap+2,state.linkEpoch);
+    feedback(cap,sizeof(cap));
   }
   ble_npl_callout_stop(&idle);
   publish();
@@ -264,11 +306,13 @@ void process(ble_npl_event *) {
       deadline = millis() + 60000;
       ble_npl_callout_reset(&expiry, ble_npl_time_ms_to_ticks32(60000));
       publish();
-    } else if (r.action == Control && r.generation == state.generation && state.connected && subscribed) {
+    } else if (r.action == Control && r.generation == state.controlVersion && state.connected && subscribed) {
       ble_gap_conn_desc d{};
       if (!eligible(peer, d) || !strchr("PNV", r.command) || !r.command) continue;
-      if (auto *om = ble_hs_mbuf_from_flat(&r.command, 1))
-        ble_gatts_notify_custom(peer, controlHandle, om);
+      if (player.extended()) {
+        uint8_t wire[10];
+        if (player.command(r.command,wire)) feedback(wire,sizeof(wire));
+      } else if (state.mediaEnabled) feedback(reinterpret_cast<uint8_t *>(&r.command),1);
     }
   }
 }
@@ -327,5 +371,17 @@ void setClock(uint32_t seconds) { post(SetClock, seconds); }
 void openEnrollment() { post(Open); }
 void cancelEnrollment() { post(CancelWindow); }
 void forgetPhone() { post(Forget); }
-void sendControl(char command) { post(Control, snapshot().generation, command); }
+bool copyMedia(const LinkView &v,media::View &out,media::Tile &tile,media::Clock &time) {
+  if (artLock) xSemaphoreTake(artLock,portMAX_DELAY);
+  bool current=!artLock || v.mediaVersion==state.mediaVersion;
+  if (current && v.connected && artLock && player.extended()) player.copy(out,tile,time);
+  else {
+    time.reset(v.linkEpoch);
+    out=media::legacy(current && v.connected,current?v.media:"");
+    tile={};
+  }
+  if (artLock) xSemaphoreGive(artLock);
+  return current;
+}
+void sendControl(char command,uint32_t controlVersion) { post(Control,controlVersion,command); }
 #endif
