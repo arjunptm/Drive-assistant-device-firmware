@@ -1,5 +1,7 @@
 # Smart Keychain fork
 
+For [K5 Media](PROTOCOL.md#k5-media) on AI-e2c above #12, use the central ignored e2c handoff and #71. Keep Preview 05 installed. Build the standalone sketch, never define MEDIA_COMPARISON on device. Compile tests/media_wire_test.cpp with media.cpp and navigation.cpp and pipe the companion MediaWireFixture hex lines to stdin. Add tests/media_integrated.cpp with shell.cpp, media.cpp and navigation.cpp for the central synthetic review. Use optimized C++17 with assertions enabled. Keep the single framebuffer only while Media is visibly stationary. Clear on exit. Legacy fallback and foreground Navigation must remain independent.
+
 For [E2B](keychain_os/README.md#e2b-media) keep the installed Preview 05 pair separate. Use media_state_test.cpp with shell.cpp and navigation.cpp, then media_compare.cpp with those plus media.cpp, twice with and without MEDIA_COMPARISON. Never define it in a standalone build. Keep legacy payloads and controls for E2B. Check the ignored central e2 handoff and tools/media_art/comparison.py. Preserve the older artwork-only harness independently.
 
 For [Navigation Preview 05](keychain_os/README.md#navigation-preview-05) build the standalone sketch and include tests/approach_test.cpp alongside the D2 host suites. Keep the approach state in the display loop. Test both unmarked input and the optional K4 hint with real revision changes, expiry and cache loss. Use the central private Preview 05 handoff for recovery. Preview 05 is the installed baseline.

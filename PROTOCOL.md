@@ -1,5 +1,31 @@
 # Drive Assistant — BLE Protocol
 
+## K5 Media
+
+Optional standalone extension for [central #71](https://github.com/arjunptm/smart-keychain/issues/71), independent of K4 Navigation. Keep the same encrypted, bonded and subscribed GATT path, clock-first handshake and acknowledged data writes. After accepting the first clock the watch may notify ASCII K5 followed by a nonzero four-byte link epoch. Reset on disconnect. A new GATT client starts in legacy mode. Scope delivery to the actual connection as well as the epoch, which can restart after reboot. New Android uses K5 only after that exact six-byte notification. New firmware accepts legacy M until the first valid S on that link. Never feed binary K5 to a legacy receiver.
+
+All offsets start at zero. Integers use network byte order except the little-endian RGB565 tile. Maximum application frame 193 bytes, minimum ATT MTU 196. There are no new characteristics.
+
+| Snapshot S offset | Bytes | Meaning |
+|---|---:|---|
+| 0 | 1 | ASCII S |
+| 1, 5 | 4 each | Link epoch and increasing snapshot revision |
+| 9, 13 | 4 each | Current selection generation and item ordinal |
+| 17, 21 | 4 each | Increasing link-wide tile ID and CRC32 of all 512 bytes, both zero when absent |
+| 25 | 1 | 0 idle, 1 YouTube Music, 2 YouTube |
+| 26 | 1 | 0 idle, 1 playing, 2 paused, 3 buffering |
+| 27 | 1 | Previous 1, play/pause 2, next 4, OR combined |
+| 28, 32 | 4 each | Projected position and duration in ms. Both zero for unavailable timing |
+| 36 | 2 | Playing rate in thousandths up to 16000. Zero for held or unavailable time |
+| 38 | 1 | Title byte count |
+| 39 | variable | Printable ASCII title followed by artist. At most 85 bytes each and 154 combined |
+
+An idle snapshot is 39 bytes with everything after revision zero. Each S carries the current complete display metadata, timing and control state. Unchanged art ID and checksum survive timing and metadata revisions only for the same owner. On replacement discard all incompatible bytes before publishing. Ignore obsolete revisions. The local clock rebases at receipt, clamps at the end and expires timing only after 150 seconds. No HID inactivity policy.
+
+D carries a tile. Byte 0 is ASCII D, 1–4 epoch, 5–8 tile ID, 9 chunk index. Parts 0, 1 and 2 carry 183, 183 and 146 bytes respectively at offset 10. Accept only the expected index and the selected ID. Commit after the last part and standard CRC32 validation. Incomplete or corrupt covers stay black. ATT acknowledgment is not a display confirmation. No retry loop or historical cover cache. A new tile or reconnect starts a fresh transfer.
+
+A control notification is ASCII C, epoch (4), snapshot revision (4), then one ASCII V, P or N. Reject disabled targets, stale revisions and changed ownership. Validate the selected provider again on the phone. A delivery race can intentionally lose a tap. Never retry on another player. Older peers retain the single-byte control and M text contract, without revision binding.
+
 ### StopWatch standalone · Navigation Preview 05
 
 The optional K4 G text form `turn-left|~|Example Road` (likewise turn-right) reserves a single nonnumeric distance character for an eligible distance-free continuation. The 184-byte budget still applies. Send only after current notification and artwork checks. It carries no distance, timer, arrow or identity. No new capability, packet, persistence or acknowledgment. D2 treats the field as invalid and leaves the distance blank. Preview 05 requires an independently matching recent numeric anchor and current artwork. Unmarked empty distance, legacy N, any invalidation or unresolved identity retain immediate inactive behavior. No change to the upstream device protocol.
