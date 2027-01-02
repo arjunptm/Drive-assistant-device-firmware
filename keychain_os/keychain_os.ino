@@ -100,6 +100,29 @@ static appearance::Brightness brightness;
 static bool awaitingFresh, forceRefresh;
 static bool panelReady;
 
+// The sole surface is reusable only while it is the currently visible,
+// stationary Media frame. Never retain hidden pixels or a second full plate.
+static uint32_t displayedControls;
+static struct {
+  media::View view;
+  media::Tile tile;
+  media::Clock clock;
+  media::TimePixels painted;
+  uint32_t version, tick;
+  bool loaded, intact;
+} scene;
+
+static void discardMedia() {
+  if (scene.intact) memset(pixels,0,nav::frameBytes);
+  if (scene.loaded) {
+    scene.view={};
+    memset(&scene.tile,0,sizeof(scene.tile));
+    scene.clock.reset(0);
+    scene.intact=scene.loaded=false;
+  }
+  displayedControls=0;
+}
+
 static void fault(const char *message) {
   screen.fillScreen(0);
   screen.setTextColor(0xffff);
@@ -123,7 +146,6 @@ static void saveBrightness() {
 
 static void refresh(const LinkView &v,uint32_t now,bool force) {
   static nav::View previous;
-  static char priorMedia[sizeof(v.media)]{};
   static shell::Ring previousRing;
   static uint32_t art,epoch;
   static int lastPosition,lastPressed,lastOffset,lastScroll,lastMinute,lastBattery;
@@ -141,8 +163,14 @@ static void refresh(const LinkView &v,uint32_t now,bool force) {
   bool quick=motion.position<0;
   bool settings=visible && page==Settings;
   if (!navVisible) previous={};
-  if (!musicVisible && *priorMedia) memset(priorMedia,0,sizeof(priorMedia));
-  force |= !(ring==previousRing) || lastPosition!=motion.position ||
+  if (!musicVisible) discardMedia();
+  const bool stationary=musicVisible && !motion.position && !panelState.feedback;
+  // Active system rings overwrite their own band in full. When guidance
+  // goes away, restore the full-bleed plate instead of leaving an old arc.
+  const bool edgeChanged=!(ring==previousRing);
+  const bool edgeOnly=edgeChanged && stationary && scene.intact &&
+                      ring.fill>=0 && previousRing.fill>=0;
+  force |= (edgeChanged && !edgeOnly) || lastPosition!=motion.position ||
            lastPressed!=motion.pressed || lastOffset!=motion.offset || lastScroll!=motion.scroll;
   if ((visible && page==Home) || quick) force |= lastBattery!=battery;
   if (visible && (page==Home || (settings && motion.category==2))) force |= current!=lastMinute;
@@ -150,8 +178,34 @@ static void refresh(const LinkView &v,uint32_t now,bool force) {
     force |= panelState.linked!=v.connected || panelState.enrolling!=v.enrolling ||
              panelState.enrolled!=v.enrolled;
   if (navVisible) force |= !(next==previous) || v.artId!=art || v.linkEpoch!=epoch;
-  if (musicVisible) force |= strcmp(priorMedia,v.media)!=0 || panelState.linked!=v.connected;
-  if (!force) return;
+  bool timeChanged=false, numbers=false;
+  media::TimePixels timing;
+  if (musicVisible) {
+    if (!scene.loaded || v.mediaVersion!=scene.version || panelState.linked!=v.connected) {
+      auto prior=scene.view;
+      if (!copyMedia(v,scene.view,scene.tile,scene.clock)) {
+        discardMedia();
+        forceRefresh=true;
+        return;
+      }
+      auto &item=scene.view;
+      force |= !scene.loaded || panelState.linked!=v.connected || displayedControls!=v.controlVersion ||
+               item.state!=prior.state || item.enabled!=prior.enabled ||
+               !(item.owner==prior.owner) || strcmp(item.title,prior.title) ||
+               strcmp(item.artist,prior.artist) || item.expected!=prior.expected ||
+               item.received!=prior.received || item.tile!=prior.tile;
+      scene.loaded=true;
+      scene.version=v.mediaVersion;
+    }
+    scene.view.time=scene.clock.read(now);
+    timing=media::TimePixels(scene.view.time);
+    if (!force && stationary && scene.intact && timing.changed(scene.painted) &&
+        now-scene.tick>=33) {
+      timeChanged=true;
+      numbers=timing.digitsChanged(scene.painted);
+    }
+  }
+  if (!force && !timeChanged && !edgeOnly) return;
 
   panelState.linked=v.connected;
   panelState.enrolled=v.enrolled;
@@ -164,21 +218,34 @@ static void refresh(const LinkView &v,uint32_t now,bool force) {
     nav::render(pixels,next,alpha);
     if (alpha) memset(alpha,0,artwork::plane);
   } else if (musicVisible) {
-    media::render(pixels,media::legacy(v.connected,v.media));
+    if (force) media::render(pixels,scene.view);
+    else {
+      if (timeChanged) media::redrawTime(pixels,scene.view,numbers);
+      if (edgeOnly) ring.paint(pixels);
+    }
   }
-  shell::render(pixels,page,{current,battery},motion,ring,panelState);
+  // Both timing regions are inside the system's untouched inner radius.
+  if (force) shell::render(pixels,page,{current,battery},motion,ring,panelState);
   // Never publish superseded artwork, mirrored progress or media.
   const auto latest=snapshot();
   if (latest.linkEpoch!=v.linkEpoch || latest.connected!=v.connected ||
       latest.artId!=v.artId || latest.navRevision!=v.navRevision ||
-      strcmp(latest.navigation,v.navigation) || (musicVisible && strcmp(latest.media,v.media))) {
+      strcmp(latest.navigation,v.navigation) || (musicVisible && latest.mediaVersion!=v.mediaVersion)) {
     // A discarded composition cannot confirm a last visible position.
     approach.reset();
+    discardMedia();
     forceRefresh=true;
   } else {
     screen.draw16bitRGBBitmap(0,0,pixels,nav::side,nav::side);
     if (navVisible) { previous=next; art=v.artId; epoch=v.linkEpoch; }
-    if (musicVisible) memcpy(priorMedia,v.media,sizeof(priorMedia));
+    if (musicVisible) {
+      if (force || timeChanged) {
+        scene.painted=timing;
+        scene.tick=now;
+      }
+      scene.intact=stationary;
+      displayedControls=v.controlVersion;
+    }
     previousRing=ring;
     lastPosition=motion.position;
     lastPressed=motion.pressed;
@@ -187,7 +254,7 @@ static void refresh(const LinkView &v,uint32_t now,bool force) {
     lastMinute=current;
     lastBattery=battery;
   }
-  memset(pixels,0,nav::frameBytes);
+  if (!scene.intact) memset(pixels,0,nav::frameBytes);
 }
 
 static void selectApp(Page destination) {
@@ -283,7 +350,10 @@ void loop() {
   delay(motion.moving() || buttons.busy() ? 5 : 16);
   if (!panelReady) return;
   uint32_t now=millis();
-  Event action=buttons.sample(now,digitalRead(2)==LOW,digitalRead(1)==LOW);
+  const bool blue=digitalRead(1)==LOW;
+  bool firstBlue=blue && !buttons.b.raw && buttons.active==0 &&
+      (buttons.pending!=2 || now-buttons.released>=280);
+  Event action=buttons.sample(now,digitalRead(2)==LOW,blue);
   int x=0,y=0;
   int contact=touchSample(x,y);
   static uint32_t sampledAt;
@@ -293,6 +363,10 @@ void loop() {
   }
   LinkView v=snapshot();
   now=millis();
+  static media::PressTarget physical,touch;
+  uint32_t targetVersion=page==Music && motion.position==0 &&
+      displayedControls!=v.controlVersion ? 0 : v.controlVersion;
+  if (contact>0 && !motion.touching()) touch.begin(targetVersion);
   bool changed=forceRefresh || panelState.feedback!=buttons.feedback;
   forceRefresh=false;
   panelState.feedback=buttons.feedback;
@@ -309,8 +383,11 @@ void loop() {
   bool modal=dialog!=Dialog::None;
   if (modal && !contact && !motion.touching() && now-dialogAt>=500) confirmationReady=true;
   if (contact>0 || motion.touching() || buttons.busy() || action!=Event::None) lastActivity=now;
-  if (action==Event::Next || action==Event::Previous || action==Event::Playback)
-    sendControl(action==Event::Next ? 'N' : action==Event::Previous ? 'V' : 'P');
+  if ((action==Event::Next || action==Event::Previous || action==Event::Playback) &&
+      physical.finish(v.controlVersion))
+    sendControl(action==Event::Next ? 'N' : action==Event::Previous ? 'V' : 'P',v.controlVersion);
+  // Resolve a previous pending single before arming a new raw press.
+  if (firstBlue) physical.begin(targetVersion);
 
   if (!modal && (action==Event::Favorite || action==Event::Quick || action==Event::Launcher)) {
     if (action==Event::Favorite) {
@@ -334,11 +411,10 @@ void loop() {
       else if (page==Navigation && motion.startY>315 && motion.y>315)
         selectApp(Music);
       else if (page==Music) {
-        auto view=media::legacy(v.connected,v.media);
-        char key=media::tap(media::Layout::A,motion.startX,motion.startY,
-                            motion.x,motion.y,view.enabled);
+        char key=media::tap(media::Layout::C,motion.startX,motion.startY,
+                            motion.x,motion.y,v.mediaEnabled);
         if (key=='S') selectApp(Navigation);
-        else if (key) sendControl(key);
+        else if (key && touch.finish(v.controlVersion)) sendControl(key,v.controlVersion);
       }
       changed=true;
     }
